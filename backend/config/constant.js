@@ -1,0 +1,162 @@
+// App-wide settings. Secrets (DB, SMTP, JWT, API key) stay in .env
+export default {
+    PORT: process.env.PORT || 5020,
+    // The frontend address allowed by CORS
+    ADMIN_PANEL_URL: process.env.ADMIN_PANEL_URL || "http://localhost:3000",
+    // Start of every uploaded file's link (common.imageUrl)
+    IMAGE_BASE_URL: `${process.env.BASE_URL || "http://localhost:5020"}/uploads/`,
+
+    // users.role: job seeker = candidate, recruiter = employer
+    ROLES: { CANDIDATE: "candidate", EMPLOYER: "employer" },
+    // user_devices.device_type (the mockup is a website: web is the default)
+    DEVICE_TYPES: ["web", "android", "ios"],
+
+    // Routes that work without a login token
+    BYPASS_ROUTES: [
+        "/api/v1/auth/send-otp",
+        "/api/v1/auth/signup",
+        "/api/v1/auth/login",
+        "/api/v1/jobs/guest", // job listing + job detail for visitors who haven't signed up
+    ],
+
+    // Requests per IP address per window (middleware.rateLimiter). Generous enough for a college / office
+    // network where many people share one IP; the per-number / per-account limits do the real protection
+    RATE_LIMITS: {
+        SEND_OTP: { max: 20, minutes: 15 },
+        SIGNUP: { max: 20, minutes: 15 },
+        LOGIN: { max: 30, minutes: 15 },
+        UPLOAD: { max: 30, minutes: 15 },
+        JOB_LIST: { max: 300, minutes: 15 }, // guest job listing (home page / jobs page, no login)
+    },
+
+    // Response languages (languages/en.js, hn.js, guj.js), picked from the Accept-Language header
+    LANGUAGES: ["en", "hi", "gu"],
+    DEFAULT_LANGUAGE: "en",
+
+    // ---------- Database ----------
+    DB_TIME_ZONE: "Asia/Kolkata",
+    // PostgreSQL error codes, e.g. if (error.code === constant.DB_ERROR.UNIQUE_VIOLATION) …
+    DB_ERROR: { UNIQUE_VIOLATION: "23505", FOREIGN_KEY_VIOLATION: "23503" },
+
+    // ---------- Auth ----------
+    // A login token (saved per device in user_devices) lasts this long
+    TOKEN_EXPIRY_DAYS: 30,
+    BCRYPT_ROUNDS: 12,
+    // After this many wrong passwords in a row the account can't log in for LOGIN_LOCK_MINUTES
+    LOGIN_MAX_FAILS: 5,
+    LOGIN_LOCK_MINUTES: 15,
+    PASSWORD_MIN_LENGTH: 8,
+    PASSWORD_MAX_LENGTH: 64,
+    USERNAME_MIN_LENGTH: 2,
+    USERNAME_MAX_LENGTH: 100,
+    ADDRESS_MAX_LENGTH: 256,
+    DEFAULT_COUNTRY_CODE: "+91",
+    // SMS codes go only to these countries (stops SMS-cost abuse to foreign premium numbers)
+    ALLOWED_COUNTRY_CODES: ["+91"],
+
+    // ---------- Sign-up ----------
+    // user_consents.consent_type, saved with CONSENT_VERSION. Change the version when the Terms change
+    CONSENT_TYPES: { AGE: "age_18_plus", TERMS: "terms_privacy", REFERENCE_CHECK: "reference_check", FACE_MATCH: "face_match" },
+    CONSENT_VERSION: "1.0",
+    // ---------- Onboarding: where each user is (users.onboarding_step); the app opens this screen after login ----------
+    ONBOARDING_STEP: {
+        INSTITUTION: "institution_verification",       // job seeker: upload the institution document
+        CANDIDATE_TYPE: "candidate_type",              // job seeker: pick full-time / freelancer / intern
+        CANDIDATE_VERIFICATION: "candidate_verification", // job seeker: the steps of the picked type, then Submit
+        COMPANY_TYPE: "company_type",                  // recruiter: pick registered company / founder
+        COMPANY_VERIFICATION: "company_verification",  // recruiter: the steps of the picked type, then Submit
+        LIMITED_ACCESS: "limited_access",              // founder: in the app with the limits of the stage reached
+        BUILD_PROFILE: "build_profile",                // job seeker submitted (verified): build the profile card
+        ACTIVE: "active",                              // recruiter submitted (verified): full access
+    },
+    // The first step after sign-up
+    SIGNUP_NEXT_STEP: { candidate: "institution_verification", employer: "company_type" },
+    // Where each role goes after Submit (no admin review, no waitlist: straight into the app)
+    VERIFIED_STEP: { candidate: "build_profile", employer: "active" },
+    // Until Submit the user may go back and redo steps; after it everything is locked
+    EDITABLE_STEPS: ["institution_verification", "candidate_type", "candidate_verification",
+        "company_type", "company_verification", "limited_access"],
+    // The verification screens (response is_steps = 1). After them the user is in the app (is_steps = 0);
+    // a founder in limited_access is in the app too, even with stages still open
+    VERIFYING_STEPS: ["institution_verification", "candidate_type", "candidate_verification",
+        "company_type", "company_verification"],
+    // Where the type (job seeker / recruiter) may still be picked or changed
+    TYPE_CHANGE_STEPS: ["candidate_type", "candidate_verification", "company_type", "company_verification"],
+
+    // ---------- Verification types and their steps ----------
+    CANDIDATE_TYPES: ["full_time", "freelancer", "intern"],
+    COMPANY_TYPES: ["registered_company", "founder"],
+    // The steps of each type, in order: a step opens only when the one before it is done.
+    // A job seeker's institution step always comes first (before the type is picked)
+    TYPE_STEPS: {
+        full_time: ["identity", "employment", "resume_docs"],
+        freelancer: ["identity", "client_attestation", "case_studies"],
+        intern: ["identity", "resume"],
+        registered_company: ["company_registration", "identity"],
+        founder: ["identity", "company_registration", "domain", "work_email"],
+    },
+    // Registered company: how many registration documents each type of business uploads (a founder uploads 1)
+    BUSINESS_TYPES: { opc: 1, pvt_ltd: 2, llp: 2 },
+    // A founder can use the app after any stage; each stage reached unlocks more (null = no limit).
+    // For the swipe and job APIs (later): FOUNDER_STAGE_LIMITS[stage - 1]
+    FOUNDER_STAGE_LIMITS: [
+        { swipes_per_day: 5, job_listings: 1 },
+        { swipes_per_day: 10, job_listings: 3 },
+        { swipes_per_day: 20, job_listings: 5 },
+        { swipes_per_day: null, job_listings: null },
+    ],
+    // Free mail services can't prove a company: refused as a company domain or work email
+    FREE_MAIL_DOMAINS: ["gmail.com", "googlemail.com", "yahoo.com", "yahoo.in", "yahoo.co.in", "ymail.com", "outlook.com",
+        "hotmail.com", "live.com", "msn.com", "rediffmail.com", "icloud.com", "me.com", "proton.me", "protonmail.com",
+        "aol.com", "zoho.com", "gmx.com", "mail.com", "yandex.com"],
+    // "Domain live": DNS lookup of the company domain gives up after this long
+    DOMAIN_CHECK_TIMEOUT_MS: 4000,
+    // verification_steps.status
+    STEP_STATUS: { SUBMITTED: "submitted", VERIFIED: "verified", REJECTED: "rejected" },
+    INSTITUTION_DOC_TYPES: ["id_card", "bonafide_letter", "graduation_certificate"],
+    // File rules of each upload step (from the mockup): how many files, which types, how big each may be
+    UPLOAD_STEPS: {
+        institution: { maxFiles: 1, maxMB: 10, types: ["pdf", "jpg", "png"] },
+        employment: { maxFiles: 6, maxMB: 10, types: ["pdf", "jpg", "png"] },
+        resume_docs: { maxFiles: 6, maxMB: 5, types: ["pdf", "doc", "docx", "jpg", "png"] },
+        case_studies: { maxFiles: 6, maxMB: 10, types: ["pdf", "jpg", "png"] },
+        resume: { maxFiles: 1, maxMB: 5, types: ["pdf", "doc", "docx"] },
+        company_registration: { maxFiles: 2, maxMB: 10, types: ["pdf", "jpg", "png"] }, // exact count: BUSINESS_TYPES
+    },
+    // The first bytes every real file of that type starts with: a renamed file (e.g. virus.exe → cv.pdf) is refused
+    FILE_SIGNATURES: {
+        pdf: "25504446",   // %PDF
+        png: "89504e47",
+        jpg: "ffd8ff",
+        doc: "d0cf11e0",   // old Word
+        docx: "504b0304",  // Word (zip)
+    },
+    // Verification documents: private, encrypted, outside the public uploads/ folder
+    DOCUMENT_DIR: "storage/documents",
+
+    // ---------- OTP ----------
+    // signup = SMS code to the mobile number; work_email = email code to a recruiter's work email
+    OTP_PURPOSE: { SIGNUP: "signup", WORK_EMAIL: "work_email" },
+    OTP_EXPIRY_MINUTES: 5,
+    OTP_RESEND_SECONDS: 60,     // wait between two codes to one number
+    OTP_MAX_PER_HOUR: 5,        // codes to one number per hour
+    OTP_MAX_ATTEMPTS: 5,        // guesses per code; then a new code is needed
+    // Outside production every OTP is this (common.generateOtp) and no SMS is sent
+    DEV_OTP: "123456",
+
+    // ---------- Uploads (config/multer.js) ----------
+    UPLOAD_DIR: "uploads",
+    ALLOWED_IMAGE_TYPES: ["image/jpeg", "image/png"],
+    MAX_IMAGE_SIZE_BYTES: 2 * 1024 * 1024, // 2 MB
+
+    // ---------- Jobs ----------
+    JOB_TYPES: ["full_time", "part_time", "freelance", "internship"],
+    WORK_MODES: ["onsite", "remote", "hybrid"],
+    // job_applications.status (only "applied" is used for now; the recruiter will move it later)
+    APPLICATION_STATUS: { APPLIED: "applied", SHORTLISTED: "shortlisted", REJECTED: "rejected", HIRED: "hired" },
+
+    // ---------- Lists ----------
+    DEFAULT_PAGE_SIZE: 10,
+    MAX_PAGE_SIZE: 50,
+    SEARCH_MAX_LENGTH: 100,
+};

@@ -1,0 +1,61 @@
+import Joi from "joi";
+import constant from "../../../config/constant.js";
+import { email, fullName, mustAccept, otp } from "./commonValidation.js";
+
+// Upload for one step (multipart, files in "files").
+// doc_type: institution only (ID card / bonafide letter / graduation certificate).
+// business_type: company_registration of a registered company (OPC / Pvt Ltd / LLP). Both checked in the module
+const documentSchema = Joi.object({
+  doc_type: Joi.string().valid(...constant.INSTITUTION_DOC_TYPES),
+  business_type: Joi.string().valid(...Object.keys(constant.BUSINESS_TYPES)),
+});
+
+// Job seeker "Pick your type"
+const candidateTypeSchema = Joi.object({
+  candidate_type: Joi.string().valid(...constant.CANDIDATE_TYPES).required(),
+});
+
+// Recruiter "Verify your company: Choose type"
+const companyTypeSchema = Joi.object({
+  company_type: Joi.string().valid(...constant.COMPANY_TYPES).required(),
+});
+
+// "Identity match / verification" (DigiLocker + face scan). The face-match checkbox must be ticked first
+const identitySchema = Joi.object({
+  accept_face_match: mustAccept,
+});
+
+// Freelancer "Client attestation": the client's name and email
+const clientAttestationSchema = Joi.object({
+  client_name: fullName.required(),
+  client_email: email.required(),
+});
+
+// Founder "Domain live", e.g. yourcompany.com (no https://, no path)
+const domainSchema = Joi.object({
+  domain: Joi.string().trim().lowercase().max(253)
+    .pattern(/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/)
+    .required()
+    .messages({ "string.pattern.base": "{#label} must look like yourcompany.com" }),
+});
+
+// Founder "Work email": send the code, then confirm it
+const workEmailSchema = Joi.object({
+  work_email: email.required(),
+});
+
+const workEmailVerifySchema = Joi.object({
+  work_email: email.required(),
+  otp: otp.required(),
+});
+
+export default {
+  documentSchema,
+  candidateTypeSchema,
+  companyTypeSchema,
+  identitySchema,
+  clientAttestationSchema,
+  domainSchema,
+  workEmailSchema,
+  workEmailVerifySchema,
+};

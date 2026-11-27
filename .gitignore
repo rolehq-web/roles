@@ -1,0 +1,12 @@
+# Old project backup (not part of the code)
+*.zip
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
