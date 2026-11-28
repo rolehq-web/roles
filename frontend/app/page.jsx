@@ -19,6 +19,7 @@ export default function Home() {
       </div>
       <div id="toast" className="toast" role="status" aria-live="polite" suppressHydrationWarning />
       <Script src={`/js/app.js?v=${Date.now()}`} strategy="afterInteractive" />
+      <Script src={`/js/api.js?v=${Date.now()}`} strategy="afterInteractive" />
       <Script id="shell-events" strategy="afterInteractive">{`
         document.addEventListener('click', function (e) {
           if (e.target.closest('[data-toggle-nav]') && window.toggleNav) window.toggleNav();
