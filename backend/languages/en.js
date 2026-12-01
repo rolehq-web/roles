@@ -88,10 +88,19 @@ const en = {
 
 	// Jobs
 	rest_verification_required: "Please complete your verification first",
+	rest_verification_failed: "We could not verify your documents, so your account can no longer use rôle.",
 	rest_job_applied: "Application sent",
 	rest_already_applied: "You have already applied for this job",
 	rest_job_posted: "Job posted",
 	rest_job_limit_reached: "You have reached the job listing limit of your stage. Complete the next stage to post more",
+
+	// Profile card
+	rest_profile_saved: "Profile saved",
+	rest_profile_build_not_allowed: "Your profile can be built from your documents only right after verification",
+	rest_profile_no_readable_documents: "We couldn't read the text in your resume (scanned PDFs can't be read). Please fill in your card yourself",
+	rest_profile_no_resume_found: "We couldn't find a resume in your documents. Please fill in your card yourself",
+	rest_profile_build_failed: "We couldn't build your card right now. Please try again, or fill it in yourself",
+	rest_profile_not_allowed: "Please complete your verification before you set up your profile",
 };
 
 export default en;

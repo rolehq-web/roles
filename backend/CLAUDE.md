@@ -5,9 +5,9 @@ Node.js + Express 5 + PostgreSQL REST API, written as ES modules (`"type": "modu
 
 Design mockup (the source of truth for screens and fields): https://classy-cranachan-4ca2b3.netlify.app/
 
-Built so far: sign-up (`/auth/send-otp`, `/auth/signup`), login (`/auth/login`), the verification flows of job seekers and recruiters (`/onboarding/*`) and jobs (`/jobs/*`: guest listing, apply, post a job). Logout and the rest of the app (profile, discover, chat, managing jobs and applicants…) come later.
+Built so far: sign-up (`/auth/send-otp`, `/auth/signup`), login (`/auth/login`), the verification flows of job seekers and recruiters (`/onboarding/*`), jobs (`/jobs/*`: guest listing, apply, post a job) and the job seeker's profile card (`/profile/*`, built from their resume by text-extraction libraries in the background). Logout and the rest of the app (discover, chat, managing jobs and applicants…) come later.
 
-**There is no admin review and no waitlist:** when a user presses Submit with every step done, they go straight into the app.
+**No waitlist, but a check after Submit:** when a user presses Submit with every step done, they go straight into the app while their documents are checked within `constant.VERIFICATION_REVIEW_DAYS` (7) days (`users.verification_status = pending`, `verification_due_at`; the app shows a banner). The decision is made with `npm run verification:review -- <user id> verified | failed "reason"` (`scripts/reviewVerification.js`) until an admin panel exists. **verified** → the submitted steps become `verified` and profile entries that come from the documents show the Verified badge. **failed** → the user is logged out everywhere, login answers `rest_verification_failed` with the reason, and every API except `GET /onboarding/status` (`constant.FAILED_VERIFICATION_ALLOWED_ROUTES`) answers 403 `rest_verification_failed` with `data.verification_failed`.
 
 ## Commands
 
@@ -15,6 +15,8 @@ Built so far: sign-up (`/auth/send-otp`, `/auth/signup`), login (`/auth/login`),
 npm install
 npm run dev      # nodemon server.js (port 5020 by default)
 npm start        # node server.js
+npm run verification:review -- pending                      # who is waiting for the check
+npm run verification:review -- <user id> verified           # or: failed "reason shown at login"
 ```
 
 There are no tests or linter yet. The server stops at startup if it can't reach the database.
@@ -33,6 +35,8 @@ backend/
 │   ├── multer.js                Image upload to uploads/
 │   ├── documentUpload.js        Verification document upload (in memory, per-step limits)
 │   ├── otp.js                   One-time codes (SMS + email): create with limits, check, mark used
+│   ├── profileExtractor.js      Resume text (unpdf, mammoth, word-extractor, tesseract.js OCR) → profile card fields, cleanProfile
+│   ├── profileBuilder.js        startProfileBuild: background build of the card (one at a time, never twice for the same documents)
 │   ├── cron.js                  Scheduled jobs (none yet; OTP cleanup comes after deployment)
 │   └── status_codes.js          HTTP statuses and the response `code` values
 ├── middleware/middleware.js     Response senders and request middleware (see below)
@@ -183,12 +187,13 @@ All tables are in `database/schema.sql`: run it once on an empty database (`psql
 | `user_devices` | One row per device / browser the user is logged in on (several at once). `device_uid`, `device_type` (`web` / `android` / `ios`), device details, `push_token`, `token_hash` (SHA-256 of the current login token; `NULL` = logged out), IP, user agent, `last_login_at` |
 | `otp_codes` | One-time codes (`purpose`: `signup` SMS, `work_email` email), a table of their own. **No mobile number or email is stored here**, only `target_hash` (keyed hash of it), `user_id` (when asked for while logged in), a keyed hash of the code, `attempts`, `expires_at`, `used_at`. Only the newest code for a number is accepted. Old rows will be deleted by a cron job added after deployment |
 | `user_consents` | What each user agreed to (`age_18_plus`, `terms_privacy`, `reference_check` at sign-up; `face_match` at the identity step), with `version`, IP, user agent and `created_at` (when accepted) |
-| `verification_steps` | One row per verification step a user did: `step_key`, `status` (`submitted` / `verified` / `rejected`), `doc_type` (institution), `business_type` (company registration), `client_name` / `client_email` (client attestation), `domain`, `work_email` (unique across accounts), `provider` (identity), Doing a step again updates its row. `verified` / `rejected` are set by automatic checks (identity provider, domain, work email), never by an admin |
-| `jobs` | Job listings posted by recruiters (`employer_id`): `title`, `company_name`, `location`, `job_type`, `work_mode`, `salary_min` / `salary_max` (₹ per year, optional), `description`. `is_active = 0` = closed (not listed, no applications) |
+| `verification_steps` | One row per verification step a user did: `step_key`, `status` (`submitted` / `verified` / `rejected`), `doc_type` (institution), `business_type` (company registration), `client_name` / `client_email` (client attestation), `domain`, `work_email` (unique across accounts), `provider` (identity), Doing a step again updates its row. `verified` / `rejected` are set by automatic checks (identity provider, domain, work email), and all submitted steps become `verified` when the document check after Submit passes (`scripts/reviewVerification.js`) |
+| `jobs` | Job listings posted by recruiters (`employer_id`): `title`, `company_name`, `location`, `job_type`, `work_mode`, `salary_min` / `salary_max` (₹ per year, optional), `description`. `is_active = 0` = closed (not listed, no applications). Trigram (`pg_trgm`) GIN indexes on `title`, `company_name`, `location` for the "contains" search |
 | `job_applications` | A job seeker (`candidate_id`) applied for a job: `status` (`applied` / `shortlisted` / `rejected` / `hired`; only `applied` used so far). One per job per job seeker (unique `job_id + candidate_id`) |
+| `candidate_profiles` | A job seeker's profile card (one per user): `full_name`, `headline`, `city`, `experience` / `education` / `skills` (JSONB), `strengths`, `growth_areas`, `source` (`auto` / `manual`), `status` (`draft` / `published`), `about`, `certifications` / `projects` (JSONB), `disability` (written by the job seeker only), `date_of_birth` / `gender` (DigiLocker only, never written by the API), `extracted` (the last build's result), `build_status` (`building` / `done` / `failed`), `build_error`, `build_started_at`, `docs_hash`, `published_at`. Experience / education / certification entries carry `from_documents` (set by the server only). Migrations: `002`, `003`, `004` |
 | `verification_documents` | The files of a step: `original_name`, `stored_name` (encrypted file in `storage/documents`), `file_type`, `size_bytes`, `sha256`. The same file can't be used twice by one user (unique `user_id + sha256`). Replacing a step's files marks the old rows deleted and removes the old files |
 
-`users` also holds `onboarding_step` (where the user is; the app opens that screen after login), `candidate_type` (job seekers), `company_type` (recruiters), `verification_completed_at` (when the user pressed Submit), and the login lock (`failed_login_count`, `login_locked_until`).
+`users` also holds `onboarding_step` (where the user is; the app opens that screen after login), `candidate_type` (job seekers), `company_type` (recruiters), `verification_completed_at` (when the user pressed Submit), the check after Submit (`verification_status` `pending` / `verified` / `failed`, `verification_due_at`, `verification_decided_at`, `verification_failed_reason`; migration `004_verification_review_and_profile_details.sql`), and the login lock (`failed_login_count`, `login_locked_until`).
 
 **Database rules for every new table:**
 
@@ -265,7 +270,7 @@ One engine runs both roles' flows. Each user's steps, in order, come from their 
    - full_time: `identity` → `employment` → `resume_docs`
    - freelancer: `identity` → `client_attestation` → `case_studies`
    - intern: `identity` → `resume`
-4. Submit → `build_profile` (straight into the app: build the profile card).
+4. Submit → `build_profile` (straight into the app: build the profile card), documents checked within 7 days.
 
 **Recruiters:**
 1. `company_type`: pick `registered_company` / `founder` → `company_verification`
@@ -273,7 +278,7 @@ One engine runs both roles' flows. Each user's steps, in order, come from their 
    - registered_company: `company_registration` (`business_type` `opc` → 1 document, `pvt_ltd` / `llp` → 2) → `identity`
    - founder, 4 stages: `identity` → `company_registration` (1 document) → `domain` (live, not free mail) → `work_email` (a mailbox on that domain, confirmed with an emailed code)
 3. A founder may **enter the app after any stage** (`/enter-app` → `limited_access`) with the limits of the stage reached (`constant.FOUNDER_STAGE_LIMITS`: 5 swipes/day + 1 job listing → 10 + 3 → 20 + 5 → no limit; in `/status` as `founder.limits`, for the swipe / job APIs to enforce) and keep verifying from the app.
-4. Submit → `active` (straight into the app, full access).
+4. Submit → `active` (straight into the app, full access), documents checked within 7 days.
 
 Until Submit the user may go back: redo a step (re-uploading replaces its files) or change the type (all steps except institution and identity are removed with their files; a founder who entered the app can't change type). After Submit everything is locked (`rest_verification_locked`). Every successful call returns the same data as `/status`.
 
@@ -308,14 +313,31 @@ Visitors see jobs on the home page and the jobs page without signing up. **Apply
 
 | Method | Path | Who | Body / query |
 | --- | --- | --- | --- |
-| GET | `/guest` | anyone (in `BYPASS_ROUTES`), 300 / 15 min per IP | query: `page`, `limit`, `search` (title / company / location), `job_type`, `work_mode` → `{ jobs, pagination: { page, limit, total } }` |
+| GET | `/guest` | anyone (in `BYPASS_ROUTES`), 300 / 15 min per IP | query: `page`, `limit`, `search` (title / company / location), `location`, `company`, `job_type`, `exclude_job_type`, `work_mode`, `salary_min`, `salary_max`, `ids`, `sort` → `{ jobs, pagination: { page, limit, total } }` |
+| GET | `/guest/facets` | anyone, same limit | → `{ total, locations, companies: [{ name, jobs, job_types, cities }] }` |
 | GET | `/guest/:id` | anyone, same limit | → `{ job }`, or code 3 when the job isn't listed |
 | POST | `/:id/apply` | job seekers, verified | – → `{ application: { id, job_id, status, applied_at } }`; again → `rest_already_applied` |
 | POST | `/` | recruiters, verified | `title`, `company_name`, `location`, `job_type` (`full_time` / `part_time` / `freelance` / `internship`), `work_mode` (`onsite` / `remote` / `hybrid`), optional `salary_min`, `salary_max` (≥ min), `description` → `{ job }` |
 
 Listed jobs are open, not deleted, and posted by a recruiter who isn't blocked or deleted. Job fields never include the recruiter's contact details. A recruiter may post with full access (`active`), or as a founder in `limited_access` up to `FOUNDER_STAGE_LIMITS[stage - 1].job_listings` open jobs (`rest_job_limit_reached`); the user row is locked while posting, so two posts at once can't pass the limit.
 
-Database change for an existing database: `database/migrations/001_jobs.sql` (already appended to `schema.sql`).
+`GET /jobs/guest` takes more filters (`location`, `company`, `exclude_job_type`, `salary_min` / `salary_max`, `ids`, `sort`), returns the page and the total from one query (`COUNT(*) OVER()`), and `GET /jobs/guest/facets` returns the total, the cities and the companies for the filters and the companies page. Both answers are cached in memory for `constant.JOB_LIST_CACHE_SECONDS` (per server process); posting a job clears the cache.
+
+Database changes for an existing database: `database/migrations/001_jobs.sql`, `002_candidate_profiles.sql`, `003_profile_build_and_job_search.sql` (all already in `schema.sql`).
+
+## Profile card APIs (`/api/v1/profile`)
+
+After Submit a job seeker is on `build_profile`, and Submit starts building their card in the background (`startProfileBuild` in `config/profileBuilder.js`, not awaited, so Submit stays fast). The builder reads the files of the steps in `constant.PROFILE_BUILD.DOC_STEPS` (resume steps only, never identity / institution documents): PDF text through `unpdf`, DOCX through `mammoth`, DOC through `word-extractor`, JPG / PNG through `tesseract.js` OCR (English data from `@tesseract.js-data/eng`, nothing downloaded). Scanned PDFs have no text and are skipped. `parseResume` splits the text at its headings (Experience, Education, Skills…) and copies only lines it understands: dated jobs, degrees, listed skills, the name and headline at the top. A document without two resume sections or a dated job / degree is not a resume (a quotation, an ID card). The best document wins, the result is cut to `constant.PROFILE_LIMITS` (`cleanProfile`) and saved as a **draft** with `build_status = done`. `docs_hash` (SHA-256 of the documents' `sha256` values) means the same documents are never read twice; the row is claimed with one UPDATE so only one build runs per user (a build stuck in `building` for `PROFILE_BUILD.STALE_MINUTES` may start again). Strengths and growth areas are never extracted. `PUT /` saves and publishes the card; the first save moves the user to `active`. A published card is never overwritten by a build.
+
+| Method | Path | Who | Body |
+| --- | --- | --- | --- |
+| GET | `/me` | job seekers | – : `{ build: { status, message, can_retry }, can_auto_build, profile }` |
+| POST | `/auto-build` | job seekers on `build_profile`, 20 / 15 min per IP | – : same as `/me` (starts the build, answers at once) |
+| PUT | `/` | job seekers on `build_profile` / `active` | `full_name`, `headline`, `city`, `about`, `experience`, `education` (with `start_year`), `skills`, `certifications`, `projects` (`link`: http(s) only), `strengths`, `growth_areas`, `disability` |
+
+**Verified badge:** an entry gets `verified: true` only when it comes from the documents (`from_documents`) **and** `users.verification_status` is `verified`. The server decides `from_documents` on every save by comparing each entry with `extracted` (what the resume said): an entry changed or added by hand is self-declared. Whatever `from_documents` / `verified` the app sends is stripped (`validateJoi` `stripUnknown`).
+
+Nothing leaves the server. Never read identity or institution documents for the card, and never save or log the extracted text.
 
 ## Coding rules for this backend
 

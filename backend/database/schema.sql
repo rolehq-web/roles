@@ -38,6 +38,12 @@ CREATE TABLE users (
     candidate_type      VARCHAR(16)  CHECK (candidate_type IN ('full_time', 'freelancer', 'intern')),     -- job seekers
     company_type        VARCHAR(32)  CHECK (company_type IN ('registered_company', 'founder')),           -- recruiters
     verification_completed_at TIMESTAMPTZ,             -- when the user pressed Submit and got full access
+    -- The check of the documents after Submit (up to 7 days; the user uses the app meanwhile).
+    -- verified → Verified badges; failed → can't log in or use any API (scripts/reviewVerification.js)
+    verification_status VARCHAR(16) CHECK (verification_status IN ('pending', 'verified', 'failed')),
+    verification_due_at TIMESTAMPTZ,                   -- Submit + constant.VERIFICATION_REVIEW_DAYS
+    verification_decided_at TIMESTAMPTZ,
+    verification_failed_reason VARCHAR(256),           -- shown to the user when they try to log in
 
     -- Login protection: after constant.LOGIN_MAX_FAILS wrong passwords the account waits LOGIN_LOCK_MINUTES
     failed_login_count  SMALLINT NOT NULL DEFAULT 0,
@@ -215,6 +221,11 @@ CREATE TABLE jobs (
 -- The listing: open jobs, newest first
 CREATE INDEX idx_jobs_listed ON jobs (created_at DESC) WHERE is_active = 1 AND is_deleted = 0;
 CREATE INDEX idx_jobs_employer ON jobs (employer_id);
+-- "Contains" search (ILIKE '%…%') of the guest job list uses these trigram indexes
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX idx_jobs_title_trgm ON jobs USING GIN (title gin_trgm_ops);
+CREATE INDEX idx_jobs_company_trgm ON jobs USING GIN (company_name gin_trgm_ops);
+CREATE INDEX idx_jobs_location_trgm ON jobs USING GIN (location gin_trgm_ops);
 
 CREATE TRIGGER trg_jobs_updated_at BEFORE UPDATE ON jobs
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -234,4 +245,48 @@ CREATE UNIQUE INDEX uq_job_applications_job_candidate ON job_applications (job_i
 CREATE INDEX idx_job_applications_candidate ON job_applications (candidate_id);
 
 CREATE TRIGGER trg_job_applications_updated_at BEFORE UPDATE ON job_applications
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ---------- candidate_profiles: the profile card of a job seeker (candidate) ----------
+-- One per job seeker. Built from their verification documents by a text-extraction library (source auto) or written by hand (manual).
+-- draft until the job seeker presses "Save and start discovering" (published; onboarding_step → active).
+-- experience = [{ title, company, start, end, is_current, from_documents }] (dates "YYYY-MM" or "YYYY"),
+-- education = [{ degree, field, institution, start_year, year, from_documents }], skills = ["Figma", …].
+-- from_documents = the entry is exactly what the resume says (server decides); with users.verification_status
+-- verified it shows the Verified badge
+CREATE TABLE candidate_profiles (
+    id               BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id          BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    full_name        VARCHAR(128),
+    headline         VARCHAR(128),                     -- e.g. "Product Designer"
+    city             VARCHAR(64),
+    experience       JSONB NOT NULL DEFAULT '[]',
+    education        JSONB NOT NULL DEFAULT '[]',
+    skills           JSONB NOT NULL DEFAULT '[]',
+    about            VARCHAR(1024),                    -- the resume's summary, or written by the job seeker
+    certifications   JSONB NOT NULL DEFAULT '[]',      -- [{ name, issuer, year, from_documents }]
+    projects         JSONB NOT NULL DEFAULT '[]',      -- [{ title, description, link }]
+    disability       VARCHAR(256),                     -- optional, written by the job seeker only
+    date_of_birth    DATE,                             -- from DigiLocker (not connected yet), read-only
+    gender           VARCHAR(16) CHECK (gender IN ('female', 'male', 'non_binary', 'not_said')), -- from DigiLocker
+    extracted        JSONB,                            -- what the last build read from the resume (decides from_documents)
+    strengths        VARCHAR(256),                     -- written by the job seeker, never extracted
+    growth_areas     VARCHAR(256),                     -- written by the job seeker, never extracted
+    source           VARCHAR(8)  NOT NULL DEFAULT 'manual' CHECK (source IN ('auto', 'manual')),
+    status           VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+    -- Background build from the documents (config/profileBuilder.js). NULL = never built (manual card)
+    build_status     VARCHAR(16) CHECK (build_status IN ('building', 'done', 'failed')),
+    build_error      VARCHAR(64),                      -- language key of why the build failed
+    build_started_at TIMESTAMPTZ,
+    docs_hash        VARCHAR(64),                      -- SHA-256 of the documents it was built from (never read twice)
+    published_at     TIMESTAMPTZ,
+    is_active        SMALLINT NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    is_deleted       SMALLINT NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX uq_candidate_profiles_user ON candidate_profiles (user_id) WHERE is_deleted = 0;
+
+CREATE TRIGGER trg_candidate_profiles_updated_at BEFORE UPDATE ON candidate_profiles
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();

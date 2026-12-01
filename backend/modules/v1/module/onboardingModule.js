@@ -9,6 +9,7 @@ import constant from "../../../config/constant.js";
 import otp from "../../../config/otp.js";
 import middleware from "../../../middleware/middleware.js";
 import { createOtpMailTemplate } from "../../../config/mail.js";
+import { startProfileBuild } from "../../../config/profileBuilder.js";
 
 const {
     ROLES, ONBOARDING_STEP, EDITABLE_STEPS, VERIFYING_STEPS, TYPE_CHANGE_STEPS, TYPE_STEPS, UPLOAD_STEPS, STEP_STATUS, BUSINESS_TYPES,
@@ -45,7 +46,8 @@ const founderStage = (steps) => {
 // so two requests at the same moment can't skip a step or submit twice
 const loadUser = async (client, userId, lock = false) => {
     const result = await client.query(
-        `SELECT id, role, full_name, email, onboarding_step, candidate_type, company_type, verification_completed_at
+        `SELECT id, role, full_name, email, onboarding_step, candidate_type, company_type, verification_completed_at,
+                verification_status, verification_due_at, verification_decided_at, verification_failed_reason
          FROM users WHERE id = $1 AND is_deleted = 0 ${lock ? "FOR UPDATE" : ""}`,
         [userId],
     );
@@ -110,17 +112,20 @@ export const loadFounderLimits = async (client, userId) => {
 
 // Everything the app needs to draw the verification screens and to continue where the user left off
 const buildStatus = async (userId) => {
-    const user = await loadUser(db, userId);
-    const steps = await loadSteps(db, userId);
-    const docs = await db.query(
-        `SELECT id, step_id, original_name, file_type, size_bytes, created_at
-         FROM verification_documents WHERE user_id = $1 AND is_deleted = 0 ORDER BY id`,
-        [userId],
-    );
-    const consent = await db.query(
-        "SELECT 1 FROM user_consents WHERE user_id = $1 AND consent_type = $2",
-        [userId, constant.CONSENT_TYPES.FACE_MATCH],
-    );
+    // The four reads don't depend on each other: run them at the same time (each takes its own pool connection)
+    const [user, steps, docs, consent] = await Promise.all([
+        loadUser(db, userId),
+        loadSteps(db, userId),
+        db.query(
+            `SELECT id, step_id, original_name, file_type, size_bytes, created_at
+             FROM verification_documents WHERE user_id = $1 AND is_deleted = 0 ORDER BY id`,
+            [userId],
+        ),
+        db.query(
+            "SELECT 1 FROM user_consents WHERE user_id = $1 AND consent_type = $2",
+            [userId, constant.CONSENT_TYPES.FACE_MATCH],
+        ),
+    ]);
     const faceMatchAccepted = consent.rows.length > 0;
 
     const stepView = (key) => {
@@ -172,6 +177,13 @@ const buildStatus = async (userId) => {
             && flow.every((key) => isDone(steps[key])) && faceMatchAccepted,
         founder,
         verification_completed_at: user.verification_completed_at,
+        // The check after Submit: null before Submit; pending (until due_at, the app shows a banner), verified, failed
+        verification: {
+            status: user.verification_status,
+            due_at: user.verification_due_at,
+            decided_at: user.verification_decided_at,
+            failed_reason: user.verification_status === constant.VERIFICATION_STATUS.FAILED ? user.verification_failed_reason : null,
+        },
     };
 };
 
@@ -717,14 +729,23 @@ const onboardingModule = {
                 if (consent.rows.length === 0) {
                     return "rest_face_match_required";
                 }
+                // Into the app now; the documents are checked within VERIFICATION_REVIEW_DAYS (pending until then)
                 await client.query(
-                    "UPDATE users SET onboarding_step = $2, verification_completed_at = NOW() WHERE id = $1",
-                    [userId, constant.VERIFIED_STEP[user.role]],
+                    `UPDATE users SET onboarding_step = $2, verification_completed_at = NOW(),
+                         verification_status = $3, verification_due_at = NOW() + make_interval(days => $4),
+                         verification_decided_at = NULL, verification_failed_reason = NULL
+                     WHERE id = $1`,
+                    [userId, constant.VERIFIED_STEP[user.role], constant.VERIFICATION_STATUS.PENDING, constant.VERIFICATION_REVIEW_DAYS],
                 );
             });
 
             if (errorKey) {
                 return middleware.sendError(res, errorKey, missingSteps.length > 0 ? { missing_steps: missingSteps } : null);
+            }
+            // Job seekers: start building the profile card from their resume now, in the background, so it is
+            // usually ready when they reach the profile screen (a failure here never fails the Submit)
+            if (request.loginUser.role === ROLES.CANDIDATE) {
+                startProfileBuild(userId).catch((error) => console.error("submitVerification: profile build not started:", error.message));
             }
             return middleware.sendSuccess(res, "rest_verification_submitted", await buildStatus(userId));
         } catch (error) {

@@ -88,10 +88,19 @@ const hi = {
 
 	// Jobs
 	rest_verification_required: "कृपया पहले अपना सत्यापन पूरा करें",
+	rest_verification_failed: "हम आपके दस्तावेज़ सत्यापित नहीं कर सके, इसलिए आपका खाता अब rôle. का उपयोग नहीं कर सकता",
 	rest_job_applied: "आवेदन भेजा गया",
 	rest_already_applied: "आप इस नौकरी के लिए पहले ही आवेदन कर चुके हैं",
 	rest_job_posted: "नौकरी पोस्ट की गई",
 	rest_job_limit_reached: "आप अपने चरण की नौकरी पोस्टिंग सीमा तक पहुँच गए हैं। और पोस्ट करने के लिए अगला चरण पूरा करें",
+
+	// Profile card
+	rest_profile_saved: "प्रोफ़ाइल सहेजी गई",
+	rest_profile_build_not_allowed: "दस्तावेज़ों से प्रोफ़ाइल केवल सत्यापन के तुरंत बाद बनाई जा सकती है",
+	rest_profile_no_readable_documents: "हम आपके रिज़्यूमे का टेक्स्ट नहीं पढ़ सके (स्कैन की गई PDF नहीं पढ़ी जा सकती)। कृपया अपना कार्ड स्वयं भरें",
+	rest_profile_no_resume_found: "हमें आपके दस्तावेज़ों में रिज़्यूमे नहीं मिला। कृपया अपना कार्ड स्वयं भरें",
+	rest_profile_build_failed: "हम अभी आपका कार्ड नहीं बना सके। कृपया फिर से प्रयास करें, या इसे स्वयं भरें",
+	rest_profile_not_allowed: "प्रोफ़ाइल बनाने से पहले कृपया अपना सत्यापन पूरा करें",
 };
 
 export default hi;

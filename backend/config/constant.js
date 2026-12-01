@@ -27,6 +27,7 @@ export default {
         LOGIN: { max: 30, minutes: 15 },
         UPLOAD: { max: 30, minutes: 15 },
         JOB_LIST: { max: 300, minutes: 15 }, // guest job listing (home page / jobs page, no login)
+        PROFILE_BUILD: { max: 20, minutes: 15 }, // "Build my profile": reads files and runs OCR (CPU)
     },
 
     // Response languages (languages/en.js, hn.js, guj.js), picked from the Accept-Language header
@@ -71,8 +72,14 @@ export default {
     },
     // The first step after sign-up
     SIGNUP_NEXT_STEP: { candidate: "institution_verification", employer: "company_type" },
-    // Where each role goes after Submit (no admin review, no waitlist: straight into the app)
+    // Where each role goes after Submit (no waitlist: straight into the app while the documents are checked)
     VERIFIED_STEP: { candidate: "build_profile", employer: "active" },
+    // users.verification_status: the check of the documents after Submit. pending = the user uses the app meanwhile;
+    // verified = Verified badges; failed = no login and no API (scripts/reviewVerification.js decides for now)
+    VERIFICATION_STATUS: { PENDING: "pending", VERIFIED: "verified", FAILED: "failed" },
+    VERIFICATION_REVIEW_DAYS: 7,
+    // A user whose verification failed may still call these (the app reads why, then logs out)
+    FAILED_VERIFICATION_ALLOWED_ROUTES: ["/api/v1/onboarding/status"],
     // Until Submit the user may go back and redo steps; after it everything is locked
     EDITABLE_STEPS: ["institution_verification", "candidate_type", "candidate_verification",
         "company_type", "company_verification", "limited_access"],
@@ -154,6 +161,33 @@ export default {
     WORK_MODES: ["onsite", "remote", "hybrid"],
     // job_applications.status (only "applied" is used for now; the recruiter will move it later)
     APPLICATION_STATUS: { APPLIED: "applied", SHORTLISTED: "shortlisted", REJECTED: "rejected", HIRED: "hired" },
+
+    // ---------- Profile card (job seekers) ----------
+    // candidate_profiles.source / status. draft = built or being edited, published = recruiters can see it
+    PROFILE_SOURCES: { AUTO: "auto", MANUAL: "manual" },
+    PROFILE_STATUS: { DRAFT: "draft", PUBLISHED: "published" },
+    // candidate_profiles.build_status: the background build from the documents (config/profileBuilder.js)
+    BUILD_STATUS: { BUILDING: "building", DONE: "done", FAILED: "failed" },
+    // "Build it from my documents": a text-extraction library reads the job seeker's resume (no paid API).
+    // Starts by itself after Submit; the app polls GET /profile/me
+    PROFILE_BUILD: {
+        // Steps whose files may hold a resume (never identity / institution documents). Most useful first
+        DOC_STEPS: ["resume", "resume_docs", "case_studies"],
+        MAX_FILES: 8,               // files read in one build
+        STALE_MINUTES: 5,           // a build still "building" after this (server restarted) may be started again
+    },
+    // Limits of what a profile card holds (the extracted data is cut to these too)
+    PROFILE_LIMITS: {
+        NAME: 128, HEADLINE: 128, CITY: 64, TEXT: 128, STRENGTHS: 256, ABOUT: 1024, DISABILITY: 256,
+        EXPERIENCE: 20, EDUCATION: 10, SKILLS: 30, SKILL: 64,
+        CERTIFICATIONS: 20, PROJECTS: 12, PROJECT_TEXT: 256, LINK: 512,
+    },
+
+    // Guest job list / filters are the same for everyone: kept in memory this long (cleared when a job is posted)
+    JOB_LIST_CACHE_SECONDS: 30,
+    JOB_LIST_CACHE_MAX_ENTRIES: 500,
+    JOB_SORTS: ["new", "salary"],
+    MAX_JOB_IDS: 100,           // ?ids= (saved / applied jobs of the visitor)
 
     // ---------- Lists ----------
     DEFAULT_PAGE_SIZE: 10,

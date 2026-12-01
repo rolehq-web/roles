@@ -68,6 +68,8 @@ Dev mode: OTP is always `123456`.
 ```json
 { "email": "rahul@gmail.com", "password": "abc12345", "device_uid": "abc-123", "device_type": "web" }
 ```
+- Verification failed → `code: 0`, `data: { "verification_failed": true, "reason": "..." }`. Every other API (except
+  `GET /onboarding/status`) then answers HTTP 403, `data: { "verification_failed": true }` → log out and say why.
 
 ### Signup / Login response `data`
 ```json
@@ -130,9 +132,12 @@ Dev mode: OTP is always `123456`.
   "face_match_accepted": false,
   "can_submit": false,
   "founder": null,
-  "verification_completed_at": null
+  "verification_completed_at": null,
+  "verification": { "status": "pending", "due_at": "...", "decided_at": null, "failed_reason": null }
 }
 ```
+- `verification.status`: `null` (not submitted) | `pending` (documents being checked, up to 7 days: show a banner;
+  the app is usable) | `verified` | `failed` (the account can no longer use the app).
 - `status`: `not_started` | `submitted` | `verified` | `rejected`
 - `founder` (founders only): `{ "stage": 1, "limits": {...}, "can_enter_app": true }`
 
@@ -168,10 +173,12 @@ Upload errors may return `data: { "file": "...", "allowed_types": [...] }`.
 ## 3. Jobs
 
 ### GET `/jobs/guest` (no token)
-Query: `?page=1&limit=10&search=&job_type=full_time&work_mode=remote`
-- `job_type`: `full_time` | `part_time` | `freelance` | `internship`
+Query (all optional, combined with AND): `page`, `limit` (max 50), `search` (title / company / location contains),
+`location` (contains), `company` (exact name), `job_type`, `exclude_job_type`, `work_mode`,
+`salary_min` / `salary_max` (₹ per year: jobs whose range reaches into it; jobs without a salary are left out),
+`ids` (up to 100 comma-separated job ids, e.g. the visitor's saved jobs), `sort` (`new` default | `salary` highest first).
+- `job_type` / `exclude_job_type`: `full_time` | `part_time` | `freelance` | `internship`
 - `work_mode`: `onsite` | `remote` | `hybrid`
-- `limit` max 50
 
 Response `data`:
 ```json
@@ -184,10 +191,20 @@ Response `data`:
       "description": "...", "posted_at": "..."
     }
   ],
-  "pagination": { "page": 1, "limit": 10, "total": "25" }
+  "pagination": { "page": 1, "limit": 10, "total": 25 }
 }
 ```
-Note: `total` comes as a string → use `Number(total)`.
+Answers are cached on the server for 30 s (posting a job clears the cache).
+
+### GET `/jobs/guest/facets` (no token)
+What the filters and the companies page need, from every listed job (cached 30 s):
+```json
+{
+  "total": 150,
+  "locations": ["Gurugram", "Mumbai"],
+  "companies": [{ "name": "Accenture", "jobs": 8, "job_types": ["full_time"], "cities": ["Gurugram"] }]
+}
+```
 
 ### GET `/jobs/guest/:id` (no token)
 Response `data`: `{ "job": { ...same fields } }`. Not found → `code: 3`.
@@ -217,3 +234,61 @@ Success `data`:
 - Salary = ₹ per year, optional; `salary_max` ≥ `salary_min`.
 - Success `data`: `{ "job": {...} }`
 - Founder limit reached → `code: 0`, `data: { "job_listings": N }`.
+
+---
+
+## 4. Profile card (candidate, token required)
+
+Shown after verification (`next_step: build_profile`). The card holds `full_name`, `headline`, `city`, `about`,
+`experience: [{ title, company, start, end, is_current }]` (dates `"YYYY-MM"` or `"YYYY"`),
+`education: [{ degree, field, institution, start_year, year }]`, `skills: ["..."]`,
+`certifications: [{ name, issuer, year }]`, `projects: [{ title, description, link }]` (link http(s) only),
+`strengths`, `growth_areas`, `disability` (optional), and read-only `date_of_birth`, `gender` (DigiLocker, null until connected).
+
+Experience, education and certification entries also come back with `from_documents` (exactly what the resume says)
+and `verified` (from the documents **and** the documents passed the check) → show "Verified", else "Add proof".
+`needs_proof` = how many entries are self-declared. The server decides both; whatever the app sends is ignored.
+
+**Built in the background.** Submit starts reading the job seeker's resume (steps `resume`, `resume_docs`,
+`case_studies`; never identity or institution documents) with text-extraction libraries: PDF, DOCX, DOC, and
+JPG / PNG through OCR. Scanned PDFs can't be read. Only lines the resume has are copied. The same documents are
+never read twice. The app polls `GET /profile/me` every ~2.5 s while `build.status` is `building`.
+
+Response `data` of `GET /profile/me` and `POST /profile/auto-build`:
+```json
+{
+  "build": { "status": "done", "message": null, "can_retry": false },
+  "can_auto_build": true,
+  "profile": { "...": "the card, or null" }
+}
+```
+- `build.status`: `null` (never built) | `building` (poll again) | `done` | `failed` (`message` says why, in the
+  request's language; `can_retry` = true only for an unexpected error, otherwise offer "Fill it in myself").
+- `verification`: `{ status, due_at }` (see the status object).
+- `profile`: the fields above plus `source` (`auto` / `manual`), `status` (`draft` / `published`),
+  `experience_months` (overlapping jobs counted once, `null` without dates), `name_matches_account` (false → warn:
+  maybe someone else's documents), `published_at`, `updated_at`.
+
+### GET `/profile/me`
+The card and the state of its build (above). Always `code: 1`.
+
+### POST `/profile/auto-build`
+No body. Starts the build (for "Try again", or when it never ran) and answers at once with the state above.
+Only while `next_step` is `build_profile` (else `code: 0`); 20 per 15 min per IP.
+
+### PUT `/profile`
+```json
+{
+  "full_name": "Ishaan Verma",
+  "headline": "Product Designer",
+  "city": "Mumbai",
+  "experience": [{ "title": "Product Designer", "company": "Inkline", "start": "2023-04", "end": null, "is_current": true }],
+  "education": [{ "degree": "B.Des", "field": "Visual Communication", "institution": null, "year": 2020 }],
+  "skills": ["Figma", "Prototyping"],
+  "strengths": "Ships fast, writes clearly",
+  "growth_areas": "New to managing teams"
+}
+```
+- `full_name`, `strengths`, `growth_areas` required. Saves and publishes the card.
+- The first save moves the user to `next_step: active` (into the app). Success `data`: `{ "profile", "is_steps", "next_step", "current_step" }`.
+- Also used later to edit the card (`next_step` `active`).

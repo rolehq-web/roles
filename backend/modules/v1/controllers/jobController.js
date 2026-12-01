@@ -6,6 +6,10 @@ const jobController = {
         return jobModule.listJobs({ ...request.body }, res);
     },
 
+    async listFacets(request, res) {
+        return jobModule.listFacets({}, res);
+    },
+
     async getJob(request, res) {
         return jobModule.getJob({ id: request.params.id }, res);
     },

@@ -9,6 +9,7 @@ import middleware from "./middleware/middleware.js";
 import authRoutes from "./modules/v1/routes/authRoute.js";
 import onboardingRoutes from "./modules/v1/routes/onboardingRoute.js";
 import jobRoutes from "./modules/v1/routes/jobRoute.js";
+import profileRoutes from "./modules/v1/routes/profileRoute.js";
 import startCronJobs from "./config/cron.js";
 import constant from "./config/constant.js";
 
@@ -56,6 +57,7 @@ app.use(middleware.tokenMiddleware);
 app.use("/api/v1/auth/", authRoutes);
 app.use("/api/v1/onboarding/", onboardingRoutes);
 app.use("/api/v1/jobs/", jobRoutes);
+app.use("/api/v1/profile/", profileRoutes);
 
 // Unknown route → JSON 404 instead of Express's HTML page
 app.use((req, res) => middleware.sendApiResponse(res, Codes.NOT_FOUND, Codes.RESPONSE_ERROR, "rest_route_not_found", null));

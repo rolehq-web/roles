@@ -4,7 +4,7 @@ import Codes from "../../../config/status_codes.js";
 import middleware from "../../../middleware/middleware.js";
 import { loadResumePoint, loadFounderLimits } from "./onboardingModule.js";
 
-const { ONBOARDING_STEP } = constant;
+const { ONBOARDING_STEP, JOB_LIST_CACHE_SECONDS, JOB_LIST_CACHE_MAX_ENTRIES } = constant;
 
 // The job fields anyone may see (never the recruiter's name, email or mobile number)
 const JOB_COLUMNS = `j.id, j.title, j.company_name, j.location, j.job_type, j.work_mode, j.salary_min, j.salary_max,
@@ -32,6 +32,30 @@ const jobIdFrom = (value) => {
     return Number.isSafeInteger(jobId) && jobId > 0 ? jobId : null;
 };
 
+// ---------- Guest list cache ----------
+// The guest list and its filters are the same for every visitor: answers are kept in memory for
+// JOB_LIST_CACHE_SECONDS, so busy home / jobs pages don't query the database each time. Posting a job clears it.
+// (Per server process: with several servers a new job shows up within JOB_LIST_CACHE_SECONDS everywhere)
+const listCache = new Map();
+
+const cached = async (key, load) => {
+    const hit = listCache.get(key);
+    if (hit && hit.expires > Date.now()) {
+        return hit.data;
+    }
+    const data = await load();
+    if (listCache.size >= JOB_LIST_CACHE_MAX_ENTRIES) {
+        listCache.delete(listCache.keys().next().value); // the oldest entry
+    }
+    listCache.set(key, { data, expires: Date.now() + JOB_LIST_CACHE_SECONDS * 1000 });
+    return data;
+};
+
+export const clearJobListCache = () => listCache.clear();
+
+// "%text%" for ILIKE: % and _ typed by the user are searched as text, not as wildcards
+const contains = (text) => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
+
 const sendNoJob = (res) => middleware.sendApiResponse(res, Codes.SUCCESS, Codes.NO_DATA_FOUND, "rest_no_data_found");
 
 // Not verified yet: the app opens the verification screen from is_steps / next_step / current_step
@@ -39,42 +63,93 @@ const sendVerificationRequired = async (res, user) =>
     middleware.sendError(res, "rest_verification_required", await loadResumePoint(user));
 
 const jobModule = {
-    // Guest listing (home page and jobs page, no login needed), newest first
+    // Guest listing (home page and jobs page, no login needed). Filters: see listJobsSchema. Newest first, or
+    // highest salary first (sort = salary). One query returns the page and the total (COUNT(*) OVER())
     async listJobs(request, res) {
         try {
-            const { page, limit, search, job_type, work_mode } = request;
+            const { page, limit, search, location, company, job_type, exclude_job_type, work_mode,
+                salary_min, salary_max, ids, sort } = request;
 
-            const filters = [];
-            const values = [];
-            if (search) {
-                // % and _ typed by the user are searched as text, not as wildcards
-                values.push(`%${search.replace(/[\\%_]/g, "\\$&")}%`);
-                filters.push(`(j.title ILIKE $${values.length} OR j.company_name ILIKE $${values.length} OR j.location ILIKE $${values.length})`);
-            }
-            if (job_type) {
-                values.push(job_type);
-                filters.push(`j.job_type = $${values.length}`);
-            }
-            if (work_mode) {
-                values.push(work_mode);
-                filters.push(`j.work_mode = $${values.length}`);
-            }
-            const where = filters.map((filter) => ` AND ${filter}`).join("");
+            const data = await cached(`list:${JSON.stringify(request)}`, async () => {
+                const filters = [];
+                const values = [];
+                const add = (sql, value) => {
+                    values.push(value);
+                    filters.push(sql.replace("?", `$${values.length}`));
+                };
+                if (search) {
+                    values.push(contains(search));
+                    const n = values.length;
+                    filters.push(`(j.title ILIKE $${n} OR j.company_name ILIKE $${n} OR j.location ILIKE $${n})`);
+                }
+                if (location) add("j.location ILIKE ?", contains(location));
+                if (company) add("j.company_name = ?", company);
+                if (job_type) add("j.job_type = ?", job_type);
+                if (exclude_job_type) add("j.job_type <> ?", exclude_job_type);
+                if (work_mode) add("j.work_mode = ?", work_mode);
+                // A job's range [min or max, max or min] must reach into the range asked for; no salary → left out
+                if (salary_min !== undefined || salary_max !== undefined) {
+                    filters.push("COALESCE(j.salary_max, j.salary_min) IS NOT NULL");
+                }
+                if (salary_min !== undefined) add("COALESCE(j.salary_max, j.salary_min) >= ?", salary_min);
+                if (salary_max !== undefined) add("COALESCE(j.salary_min, j.salary_max) <= ?", salary_max);
+                if (ids) add("j.id = ANY(?::bigint[])", ids.split(",").map(Number));
+                const where = filters.map((filter) => ` AND ${filter}`).join("");
 
-            const count = await db.query(`SELECT COUNT(*) AS total ${LISTED_JOBS}${where}`, values);
-            const jobs = await db.query(
-                `SELECT ${JOB_COLUMNS} ${LISTED_JOBS}${where}
-                 ORDER BY j.created_at DESC, j.id DESC
-                 LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
-                [...values, limit, (page - 1) * limit],
-            );
+                const order = sort === "salary"
+                    ? "COALESCE(j.salary_max, j.salary_min) DESC NULLS LAST, j.created_at DESC, j.id DESC"
+                    : "j.created_at DESC, j.id DESC";
+                const result = await db.query(
+                    `SELECT ${JOB_COLUMNS}, COUNT(*) OVER() AS total_count ${LISTED_JOBS}${where}
+                     ORDER BY ${order}
+                     LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+                    [...values, limit, (page - 1) * limit],
+                );
 
-            return middleware.sendSuccess(res, "rest_keywords_success", {
-                jobs: jobs.rows,
-                pagination: { page, limit, total: count.rows[0].total },
+                let total = result.rows[0]?.total_count ?? 0;
+                if (result.rows.length === 0 && page > 1) {
+                    // Past the last page: the window count has no row to ride on
+                    const count = await db.query(`SELECT COUNT(*) AS total ${LISTED_JOBS}${where}`, values);
+                    total = count.rows[0].total;
+                }
+                const jobs = result.rows.map(({ total_count, ...job }) => job);
+                return { jobs, pagination: { page, limit, total } };
             });
+
+            return middleware.sendSuccess(res, "rest_keywords_success", data);
         } catch (error) {
             return middleware.sendServerError(res, "jobModule.listJobs", error);
+        }
+    },
+
+    // What the job filters and the companies page need, from every listed job: the total, the cities
+    // (first part of the location, e.g. "Mumbai"), and each company with its open jobs, job types and cities
+    async listFacets(request, res) {
+        try {
+            const data = await cached("facets", async () => {
+                const city = "TRIM(REGEXP_REPLACE(j.location, '[,(].*$', ''))";
+                const [total, cities, companies] = await Promise.all([
+                    db.query(`SELECT COUNT(*) AS total ${LISTED_JOBS}`),
+                    db.query(`SELECT DISTINCT ${city} AS city ${LISTED_JOBS} AND ${city} <> '' ORDER BY city LIMIT 200`),
+                    db.query(
+                        `SELECT j.company_name AS name, COUNT(*) AS jobs,
+                                ARRAY_AGG(DISTINCT j.job_type) AS job_types,
+                                ARRAY_AGG(DISTINCT ${city}) AS cities
+                         ${LISTED_JOBS}
+                         GROUP BY j.company_name
+                         ORDER BY jobs DESC, name
+                         LIMIT 500`,
+                    ),
+                ]);
+                return {
+                    total: total.rows[0].total,
+                    locations: cities.rows.map((row) => row.city),
+                    companies: companies.rows,
+                };
+            });
+            return middleware.sendSuccess(res, "rest_keywords_success", data);
+        } catch (error) {
+            return middleware.sendServerError(res, "jobModule.listFacets", error);
         }
     },
 
@@ -171,6 +246,7 @@ const jobModule = {
                 [userId, title, company_name, location, job_type, work_mode, salary_min ?? null, salary_max ?? null, description],
             );
             await client.query("COMMIT");
+            clearJobListCache(); // the new job shows up in the guest list at once
             return middleware.sendSuccess(res, "rest_job_posted", { job: result.rows[0] });
         } catch (error) {
             await client.query("ROLLBACK");

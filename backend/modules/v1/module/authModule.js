@@ -172,7 +172,8 @@ const authModule = {
 
             const result = await db.query(
                 `SELECT id, role, full_name, email, country_code, mobile_number, password_hash, onboarding_step,
-                        candidate_type, company_type, is_active, login_locked_until > NOW() AS is_locked, created_at
+                        candidate_type, company_type, is_active, login_locked_until > NOW() AS is_locked, created_at,
+                        verification_status, verification_failed_reason
                  FROM users
                  WHERE email = $1 AND is_deleted = 0`,
                 [email],
@@ -203,6 +204,13 @@ const authModule = {
 
             if (user.is_active !== 1) {
                 return middleware.sendError(res, "rest_account_inactive");
+            }
+            // The documents failed the check after Submit: no more access (told only after the right password)
+            if (user.verification_status === constant.VERIFICATION_STATUS.FAILED) {
+                return middleware.sendError(res, "rest_verification_failed", {
+                    verification_failed: true,
+                    reason: user.verification_failed_reason,
+                });
             }
 
             await db.query(
