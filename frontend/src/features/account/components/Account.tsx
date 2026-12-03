@@ -126,7 +126,7 @@ export function Account() {
   );
   return (
     <div className="wrap">
-      <div className="cols c-eq" style={{ gridTemplateColumns: '420px minmax(0,1fr)', alignItems: 'start' }}>
+      <div className="cols c-eq c-acct" style={{ alignItems: 'start' }}>
         <div>
           <div className="card acct-card">
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>

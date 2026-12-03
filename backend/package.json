@@ -11,7 +11,8 @@
     "start": "node server.js",
     "dev": "nodemon server.js",
     "verification:review": "node scripts/reviewVerification.js",
-    "mail:test": "node scripts/mailTest.js"
+    "mail:test": "node scripts/mailTest.js",
+    "seed:demo": "node scripts/seedDemoUsers.js"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",

@@ -109,12 +109,15 @@ function SalaryRange({ role }: { role: Role }) {
   );
 }
 
+/** One shared empty list: a new [] on every read makes React re-render forever. */
+const NO_FILTERS: string[] = [];
+
 /** Search box under a filter group: adds a sector, profession or city that is not listed. */
 function FilterSearch({ role, gi }: { role: Role; gi: number }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const group = FILTERS[role][gi][0];
-  const added = useApp((s) => s.fadd[role][group] || []);
+  const added = useApp((s) => s.fadd[role][group]) ?? NO_FILTERS;
   const set = useApp((s) => s.set);
   const city = group !== 'Sector';
   const list = group === 'Sector' ? (role === 'employer' ? FILTER_SEARCH.professions : FILTER_SEARCH.sectors) : FILTER_SEARCH.cities;

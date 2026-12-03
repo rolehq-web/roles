@@ -1283,3 +1283,206 @@ a{color:inherit;text-decoration:none}
 
 /* sign-up: fixed country code in front of the phone number */
 .fld input.phcc{flex:0 0 auto;width:76px;padding:0 8px;text-align:center;font-weight:600}
+
+/* public website: mobile view */
+.lpnb .lpburger{display:none}
+@media (max-width:999px){
+.lpnb .lpburger{display:inline-flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;width:40px;height:40px;padding:0;background:none;color:var(--sand)}
+.lpburger span{width:20px;height:2px;border-radius:2px;background:currentColor;transition:transform .2s}
+.lpnav.open .lpburger span:first-child{transform:translateY(4px) rotate(45deg)}
+.lpnav.open .lpburger span:last-child{transform:translateY(-4px) rotate(-45deg)}
+.lpnav.open{flex-wrap:wrap;border-radius:26px;background:#1f2937}
+.lpnav.open nav{display:flex;flex-direction:column;gap:0;order:3;flex-basis:100%;border-top:1px solid var(--line-ink);padding:6px 8px 0 0}
+.lpnav.open nav a{padding:13px 0}
+.lplink{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:16px;align-items:center;padding:18px;border-radius:18px;background:rgba(247,241,232,.04);border:1px solid var(--line-ink)}
+.lpcards .lplink span{grid-row:1/4;margin:0}
+.lplink b{margin:0 0 3px}
+.lplink i{margin-top:6px}
+.lpcards{gap:12px}
+.lp .lpsec>.lp3{margin-top:0}
+.lphero .aura{top:40%;width:480px;height:480px;margin:-240px 0 0 -240px}
+.lphero{-webkit-mask:linear-gradient(#000 88%,transparent);mask:linear-gradient(#000 88%,transparent)}
+}
+@media (max-width:600px){
+.lpnb{gap:6px}.lpnb a{padding:0 10px;white-space:nowrap}.lpnav{gap:8px;padding-left:16px}
+.lphero{padding:24px 20px 72px;gap:32px!important}
+.lp .lphero .lpsub{font-size:16px}
+.df-hire{padding:20px;gap:24px}.df-hire h3{font-size:30px;line-height:1.2}
+.df-row{padding:16px}.df-row>.df-them,.df-row>.df-us{padding-left:6px}
+.df-share span{flex:1 1 100%;justify-content:center}
+.lpcats2 :is(button,a):last-child{border-bottom:0}
+.lp .lpcta{margin-top:16px;padding:56px 20px}
+.lpcta .btn{width:100%;max-width:320px}
+.lpftc{grid-template-columns:1fr 1fr;gap:32px 16px}
+.lpft h4{font-size:12px;letter-spacing:.08em}
+}
+@media (max-width:359px){.lpnb .lpb1{display:none}}
+.jcn .vt{flex-shrink:0}
+
+/* Discover and Matches: mobile view */
+.dnav .fi{display:none}
+@media (max-width:999px){
+.dnav{overflow:visible;gap:2px;position:static}
+.dnav .lb,.dnav .d-account,.dnav .d-matches{display:none}
+.dnav .fi{display:grid}
+.dnav>button,.dsrch>button{width:38px;height:40px;padding:0;display:grid;place-items:center}
+.dnav>button svg{width:20px;height:20px}
+.dnav .nb{top:1px;left:auto;right:0;margin:0}
+.dnav .avw{margin-left:6px}
+.dsrch{position:static}
+.dsrch.open{position:absolute;left:12px;right:12px;top:12px;height:48px;z-index:70;background:#1f2937}
+.dsrch.open input{width:auto;flex:1;min-width:0;font-size:16px}
+.dsrch.open .dres{top:54px;min-width:0}
+.dtable.poker{padding:12px}
+.dtable.poker .dfelt,.dtable.mtable.poker .dfelt{height:auto;min-height:calc(var(--vh100) - var(--tbh) - 24px);flex-direction:column;justify-content:flex-start;gap:14px;padding:22px 16px;border-width:8px;border-radius:40px;overflow:hidden}
+.dtable.mtable.poker .dfelt{min-height:calc(var(--vh100) - var(--tbh) - 92px)}
+.dtable.poker .dfelt:before{inset:8px;border-radius:26px}
+.dtable.poker .deck-logo,.dtable.poker .dhint{display:none}
+.dtable.poker .flban{position:static;transform:none;white-space:normal;border-radius:16px}
+.dtable.poker .dchips{margin:0;gap:10px;text-align:left}
+.dtable.poker .dchips svg{width:34px;height:34px}
+.dtable.poker .dchips .dct{align-items:flex-start;gap:1px}
+.dtable.poker .dchips .dct b{font-size:15px}
+.dtable.poker .dchips .dct span{font-size:12px}
+.dtable.poker .drow{width:100%;max-width:440px;transform:none!important;display:grid;grid-template-columns:1fr 1fr;gap:16px 36px}
+.dtable.poker .dcol{grid-column:1/-1;grid-row:1;width:100%;min-width:0}
+.dtable.poker .dempty{grid-column:1/-1}
+.dtable.poker .drow>.coin{grid-row:2;width:64px;height:64px}
+.dtable.poker .drow>.pass{justify-self:end}.dtable.poker .drow>.go{justify-self:start}
+.dcol .swipe .head{padding:16px 18px 14px}.dcol .swipe .body{padding:14px 18px 18px}
+.dcol .swipe .head .nm{font-size:26px}
+.dtable.poker .macts{padding:0 18px 18px;flex-wrap:wrap}
+.dtable.poker .dmatch{position:static;transform:none;margin-top:auto;flex-shrink:0}
+}
+@media (max-width:999px){
+.dtable.poker .dfelt,.dtable.mtable.poker .dfelt{overflow:clip}
+.dtable.poker .drow>.coin{position:sticky;bottom:20px;z-index:8}
+.dtable.poker .dcol .swipe .body{font-size:14px}
+.dtable.poker .dcol .swipe .head .nm{margin-top:8px}
+.dtable.poker .dcol .swipe .head .sb{font-size:14px}
+}
+@media (max-width:999px){
+.dcol .swipe .body>*,.dcol .swipe .body>*>*{max-width:100%}
+.dcol .swipe .body :is(span,button,em){white-space:normal;min-width:0}
+.dtable.poker #msw{border-radius:24px;overflow:hidden}
+}
+@media (max-width:359px){.dnav>button,.dsrch>button{width:32px}.dnav{gap:0}.dnav .avw{margin-left:2px}.tbar:has(.dnav) h1{font-size:19px}.tbar:has(.dnav){gap:4px!important;padding-right:8px!important}}
+@media (max-width:999px){
+.dcol .swipe .body>* :is(.chip,.pill,[class*="bdg"],[class*="badge"],[class*="ref"]),.dcol .swipe .body>:is(span,button){height:auto!important;min-height:28px;padding-top:4px;padding-bottom:4px;line-height:1.3}
+.dcol .swipe .body>*>*{min-width:0}
+}
+@media (max-width:359px){.dcol .swipe .body>div>div{padding-left:10px;padding-right:10px}}
+/* phone: shorter card, so card + buttons + Matches fit one screen */
+@media (max-width:999px){
+.dtable.poker .dfelt{gap:10px;padding:16px 14px}
+.dtable.poker .dchips svg{width:28px;height:28px}
+.dtable.poker .dchips .dct span:last-child:not(:nth-child(2)){display:none}
+.dtable.poker .drow{gap:12px 36px}
+.dtable.poker .drow>.coin{width:56px;height:56px}
+.dtable.poker .dcol .swipe .head{position:relative;padding:12px 16px}
+.dtable.poker .dcol .swipe .head .avatar{width:44px;height:44px;border-radius:12px;font-size:15px}
+.dtable.poker .dcol .swipe .head .nm{font-size:22px;margin-top:4px}
+.dtable.poker .dcol .swipe .head .sb{font-size:13px;margin-top:2px}
+.dtable.poker .dcol .swipe .head :is(.fitbtn,.badge){height:24px;padding:0 10px;font-size:12px}
+.dtable.poker .dcol .swipe .body{padding:10px 16px 12px}
+.dtable.poker .dcol .swipe .body>*{margin-top:8px!important;margin-bottom:0!important}
+.dtable.poker .dcol .swipe .body>:first-child{margin-top:0!important}
+.dtable.poker .dcol .swipe .body .wrapr{gap:6px!important}
+.dtable.poker .dcol .swipe .body .wrapr>*{min-height:24px;padding:2px 10px!important;font-size:11.5px}
+.dtable.poker .dcol .swipe .p-text{font-size:13px;line-height:1.45}
+}
+@media (max-width:999px){
+.dtable.poker .dcol .swipe .stats{gap:6px}
+.dtable.poker .dcol .swipe .stat{padding:6px 10px;border-radius:10px}
+.dtable.poker .dcol .swipe .stat .l{font-size:9.5px}
+.dtable.poker .dcol .swipe .stat .v{font-size:13px;line-height:1.3;margin-top:0}
+.dtable.poker .dcol .swipe .tags{gap:6px}
+.dtable.poker .dcol .swipe .tag{padding:3px 10px;font-size:12px}
+.dtable.poker .macts{padding:0 16px 14px}
+}
+@media (max-width:999px){.dtable.poker .macts{gap:8px}.dtable.poker .macts .btn{padding-left:12px;padding-right:12px;white-space:nowrap}}
+
+/* ===== every other page: phone and tablet ===== */
+.c-acct{grid-template-columns:420px minmax(0,1fr)}
+.tblw{overflow-x:auto;border-radius:18px}
+@media (max-width:999px){
+.c-eq,.c-acct{grid-template-columns:minmax(0,1fr)}
+.cols>*{min-width:0}
+.tbl{min-width:860px}
+}
+@media (max-width:760px){
+.wrap{padding-top:20px;padding-bottom:48px}
+.btn,.mini,.chip{white-space:nowrap;flex-shrink:0}
+.btn.full,.btn.grow{flex-shrink:1}
+.btn.line:not(.sm):not(.full){height:auto;min-height:48px}
+.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+.seg::-webkit-scrollbar{display:none}
+.seg button{flex:1 0 auto;padding:0 12px;white-space:nowrap;font-size:13.5px}
+.row:has(>.seg){min-width:0;flex-wrap:wrap}
+.panel .row:has(>.seg){flex-wrap:nowrap}
+.panel .row>.seg{flex-shrink:0}
+.vrow{padding:16px;gap:12px;text-align:left}
+.vrow .row>div{min-width:0}
+.card .row:has(>.btn.sm+.btn.sm),.card .row:has(>.row>.btn.sm+.btn.sm){flex-wrap:wrap}
+.mt24.row,.row.mt24{flex-wrap:wrap}
+.mock .row,.row:has(>.mini+.mini){flex-wrap:wrap}
+.hero{padding-left:20px;padding-right:20px}
+.hero>.narrow{width:100%!important;max-width:480px;padding:24px 0}
+.suhero{padding-left:16px;padding-right:16px}
+#dlg{padding:22px 18px}
+#dlg h2{font-size:27px}
+#dlg .row:has(>.btn+.btn){flex-wrap:wrap}
+.phrow{flex-wrap:wrap}
+.phrow>input{flex:1 1 130px!important}
+.phrow>.mini{flex:1 1 100%!important;min-height:44px}
+.jbar label{flex-basis:100%}
+.jtop{flex-wrap:wrap;justify-content:space-between}
+.jtop>span:first-child{white-space:nowrap}
+.jtop select{width:auto;max-width:150px}
+.jr{flex-wrap:wrap;padding:16px}
+.jrb{flex:1 1 calc(100% - 70px);min-width:0}
+.jrr{flex:1 1 100%;flex-direction:row!important;align-items:center!important;justify-content:space-between!important}
+.lppghead{padding:56px 20px 28px}
+.lppghead .h-xl,.jpg .h-xl{font-size:42px}
+.lpfaq svg{flex-shrink:0}
+.lpsec>h2+.lpcards{margin-top:20px!important}
+/* chat: people in a strip on top, the open chat below */
+.chat3{display:flex!important;flex-direction:column;height:auto!important;min-height:calc(var(--vh100) - var(--tbh))}
+.chat3 .cl{display:flex;gap:8px;overflow-x:auto;padding:8px 12px;border:0;flex-shrink:0;scrollbar-width:none;height:auto}
+.chat3 .cl>*{flex:0 0 220px;width:220px}
+.chat3 .citem{padding:8px 10px}
+.chat3 .citem .grow{min-width:0}
+.chat3 .citem .pv{max-width:110px}
+.chat3 .thr{height:calc(var(--vh100) - var(--tbh) - 84px);min-height:420px;width:100%}
+.chat3 .thr .th{flex-wrap:wrap;padding:10px 14px;gap:8px}
+.chat3 .thr .th .grow{flex:1 1 60%}
+.chat3 .thr .tb{padding:14px;min-height:0}
+.chat3 .cprev{padding:8px 14px;font-size:13px}
+.chat3 .bub{max-width:85%}
+.chat3 .comp{padding:10px;gap:6px}
+.chat3 .comp input{min-width:0;padding:0 14px;font-size:16px}
+.chat3 .comp .btn{padding:0 16px}
+.chat3 .closedbar{padding:10px 14px;font-size:13px}
+.chat3 .side{width:auto;border:0}
+}
+@media (max-width:760px){
+.badge{white-space:normal;height:auto;min-height:26px;max-width:100%}
+.lg .row{min-width:0}.lg>div{min-width:0}
+.lg{min-width:0}
+.chat3 .cl>*{flex-basis:250px;width:250px}
+.chat3 .citem .nm{flex-wrap:nowrap;white-space:nowrap}
+.chat3 .citem .badge{white-space:nowrap}
+.mtop{padding:14px 16px 0}
+}
+@media (max-width:760px){
+.vrow .badge{white-space:nowrap;flex-shrink:0}
+.cnt-demo{flex-wrap:wrap;justify-content:center}
+.cnt-demo button{white-space:nowrap}
+}
+@media (max-width:360px){
+.btn{white-space:normal;flex-shrink:1;padding-left:16px;padding-right:16px}
+.vrow{flex-wrap:wrap}
+.vrow .s{overflow-wrap:anywhere}
+.row:has(>.btn+.btn){flex-wrap:wrap}
+.lg{flex-wrap:wrap}
+}

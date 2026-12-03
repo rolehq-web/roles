@@ -72,22 +72,22 @@ export function DiscoverTopbar() {
       <h1>Discover</h1>
       <nav className="dnav">
         <DiscoverSearch open={open} setOpen={setOpen} />
-        <button onClick={() => router.push(ROUTES.requests)}>
+        <button className="d-requests" aria-label="Requests" onClick={() => router.push(ROUTES.requests)}>
           <Icon name="swap" size={16} />
-          Requests<i className="nb">3</i>
+          <span className="lb">Requests</span><i className="nb">3</i>
         </button>
-        <button onClick={() => router.push(ROUTES.matches)}>
+        <button className="d-matches" aria-label="Review" onClick={() => router.push(ROUTES.matches)}>
           <Icon name="redo" size={16} />
-          Review
+          <span className="lb">Review</span>
         </button>
-        <button onClick={() => openModal('filters')}>Filters</button>
-        <button onClick={() => router.push(ROUTES.account)}>
+        <button aria-label="Filters" onClick={() => openModal('filters')}><span className="fi"><Icon name="filter" size={16} /></span><span className="lb">Filters</span></button>
+        <button className="d-account" aria-label="Settings" onClick={() => router.push(ROUTES.account)}>
           <Icon name="gear" size={16} />
-          Settings
+          <span className="lb">Settings</span>
         </button>
-        <button onClick={() => router.push(ROUTES.chat)}>
+        <button className="d-chat" aria-label="Chat" onClick={() => router.push(ROUTES.chat)}>
           <Icon name="chat" size={16} />
-          Chat
+          <span className="lb">Chat</span>
         </button>
         <AvatarMenu />
       </nav>

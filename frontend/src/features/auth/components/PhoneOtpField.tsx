@@ -79,7 +79,7 @@ export function PhoneOtpField({
     <>
       <div className="fld">
         <label htmlFor="suPhone">{label}</label>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row phrow" style={{ gap: 8 }}>
           <CountryCodePicker
             value={country}
             onChange={(c) => {

@@ -48,7 +48,7 @@ export function SupportChatBox() {
   const by = fmt(replyBy(n));
 
   return (
-    <div id="cbox" style={{ position: 'fixed', right: 28, bottom: 28, zIndex: 30, width: 340, textAlign: 'left' }}>
+    <div id="cbox" style={{ position: 'fixed', right: 28, bottom: 28, zIndex: 30, width: 'min(340px, calc(100vw - 56px))', textAlign: 'left' }}>
       {open && (
         <div id="cbpanel" style={{ background: 'var(--sand)', color: 'var(--text)', borderRadius: 20, padding: 20, marginBottom: 12, boxShadow: '0 24px 60px rgba(0,0,0,.45)' }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>

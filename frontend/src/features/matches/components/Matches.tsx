@@ -145,7 +145,7 @@ export function Matches() {
       </div>
       <div className="mt24">
         {tab === 'table' ? (
-          <table className="tbl">
+          <div className="tblw"><table className="tbl">
             <thead>
               <tr>
                 <th>{cand ? 'Company' : 'Candidate'}</th>
@@ -210,7 +210,7 @@ export function Matches() {
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
         ) : rejected.length ? (
           <div style={{ maxWidth: 720 }}>
             {rejected.map((id) => {
