@@ -12,15 +12,14 @@ interface SessionState {
   /** Role picked on the public site before sign-up, or the logged-in user's role. */
   role: Role;
   status: OnboardingStatus | null;
-  /** The face-match consent box on the verification screens. */
-  faceOk: boolean;
   /** True once the saved session has been read from localStorage (after the first render). */
   hydrated: boolean;
 
   setRole: (r: Role) => void;
   setAuth: (d: AuthData) => void;
+  /** The account changed (new email / phone). */
+  setUser: (u: User) => void;
   setStatus: (s: OnboardingStatus) => void;
-  setFaceOk: (v: boolean) => void;
   getDeviceUid: () => string;
   logout: () => void;
 }
@@ -40,7 +39,6 @@ export const useSession = create<SessionState>()(
       user: null,
       role: 'candidate',
       status: null,
-      faceOk: false,
       hydrated: false,
 
       setRole: (role) => {
@@ -50,9 +48,9 @@ export const useSession = create<SessionState>()(
         setSessionCookie(true);
         set({ token: d.token, deviceUid: d.device_uid || get().deviceUid, user: d.user, role: d.user.role });
       },
+      setUser: (user) => set({ user }),
       setStatus: (status) =>
-        set((s) => ({ status, role: status.role || s.role, faceOk: s.faceOk || !!status.face_match_accepted })),
-      setFaceOk: (faceOk) => set({ faceOk }),
+        set((s) => ({ status, role: status.role || s.role })),
       getDeviceUid: () => {
         let d = get().deviceUid;
         if (!d) {
@@ -63,12 +61,12 @@ export const useSession = create<SessionState>()(
       },
       logout: () => {
         setSessionCookie(false);
-        set({ token: '', user: null, status: null, faceOk: false });
+        set({ token: '', user: null, status: null });
       },
     }),
     {
       name: 'role_session',
-      partialize: (s) => ({ token: s.token, deviceUid: s.deviceUid, user: s.user, role: s.role, status: s.status, faceOk: s.faceOk }),
+      partialize: (s) => ({ token: s.token, deviceUid: s.deviceUid, user: s.user, role: s.role, status: s.status }),
       // read in Providers after the first render, so server and browser render the same HTML
       skipHydration: true,
       onRehydrateStorage: () => (s) => {

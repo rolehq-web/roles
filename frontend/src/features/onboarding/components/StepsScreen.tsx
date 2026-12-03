@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { BackLink } from '@/components/ui/BackLink';
 import type { StepKey } from '../lib/flow';
-import { FaceConsent, ResultBar, StepBar, SubmitButton, VerifyRow } from './parts';
+import { ResultBar, StepBar, SubmitButton, VerifyRow } from './parts';
 
 export interface StepDef {
   k: StepKey;
@@ -11,8 +11,8 @@ export interface StepDef {
   btn: string;
 }
 
-/** A verification screen: steps in order (each opens after the one before), consent, result note and Submit. */
-export function StepsScreen({ back, eyebrow, title, steps, result }: { back: string; eyebrow: string; title: ReactNode; steps: StepDef[]; result: string }) {
+/** A verification screen: steps in order (each opens after the one before), what happens after Submit, and Submit. */
+export function StepsScreen({ back, eyebrow, title, steps }: { back: string; eyebrow: string; title: ReactNode; steps: StepDef[] }) {
   return (
     <div className="narrow">
       <BackLink href={back} />
@@ -23,8 +23,7 @@ export function StepsScreen({ back, eyebrow, title, steps, result }: { back: str
       {steps.map((s, i) => (
         <VerifyRow key={s.k} k={s.k} title={s.title} sub={s.sub} btn={s.btn} after={i ? steps[i - 1].k : undefined} />
       ))}
-      <FaceConsent />
-      <ResultBar>{result}</ResultBar>
+      <ResultBar />
       <div className="mt24">
         <SubmitButton keys={steps.map((s) => s.k)} />
       </div>

@@ -33,7 +33,11 @@ const ocrSession = () => {
     return {
         async read(bytes) {
             if (!worker) {
-                worker = await createWorker("eng", 1, { langPath: ENG_DATA.langPath, gzip: ENG_DATA.gzip, cacheMethod: "none" });
+                // errorHandler: without it tesseract.js throws a failed read (e.g. a corrupt image) outside the promise,
+                // which stops the whole server. With it the error only rejects recognize(), and the build fails normally
+                worker = await createWorker("eng", 1, {
+                    langPath: ENG_DATA.langPath, gzip: ENG_DATA.gzip, cacheMethod: "none", errorHandler: () => {},
+                });
             }
             const { data } = await worker.recognize(bytes);
             return data.text;

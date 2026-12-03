@@ -28,7 +28,7 @@ CREATE TABLE users (
     mobile_number       VARCHAR(16)  NOT NULL,
     password_hash       VARCHAR(64)  NOT NULL,         -- bcrypt (60 characters), never the password itself
     mobile_verified_at  TIMESTAMPTZ,                   -- set at sign-up (SMS code checked)
-    email_verified_at   TIMESTAMPTZ,                   -- set when the email is confirmed (later)
+    email_verified_at   TIMESTAMPTZ,                   -- set at sign-up (email code checked), or when the email changes
 
     -- Where the user is in sign-up / verification; the app opens this screen after login (constant.ONBOARDING_STEP)
     onboarding_step     VARCHAR(32)  NOT NULL CHECK (onboarding_step IN (
@@ -93,15 +93,18 @@ CREATE UNIQUE INDEX uq_user_devices_token ON user_devices (token_hash) WHERE tok
 CREATE TRIGGER trg_user_devices_updated_at BEFORE UPDATE ON user_devices
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- ---------- otp_codes: one-time codes (SMS at sign-up, email for a recruiter's work email), a table of their own ----------
+-- ---------- otp_codes: one-time codes, a table of their own ----------
+-- SMS: signup (sign-up phone), phone_change (new number). Email: signup_email (sign-up email), work_email (founder),
+-- forgot_password (password reset), email_change (new email address)
 -- A mobile number / email is not stored until it is verified: this table keeps only target_hash (a keyed hash of
 -- where the code went, common.hashTarget), and only a keyed hash of the code. Only the newest code for a target
 -- is accepted. Old rows are removed by a cron job (to be added after deployment)
 CREATE TABLE otp_codes (
     id             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     target_hash    VARCHAR(64) NOT NULL,               -- HMAC-SHA256 of the phone number / email address
-    purpose        VARCHAR(16) NOT NULL CHECK (purpose IN ('signup', 'work_email')),
-    user_id        BIGINT REFERENCES users (id) ON DELETE CASCADE, -- who asked for it, when logged in (work_email)
+    purpose        VARCHAR(16) NOT NULL CHECK (purpose IN ('signup', 'signup_email', 'work_email', 'forgot_password',
+                                                           'email_change', 'phone_change')),
+    user_id        BIGINT REFERENCES users (id) ON DELETE CASCADE, -- who asked for it, when logged in (work_email, *_change)
     otp_hash       VARCHAR(64) NOT NULL,               -- HMAC-SHA256 hex (64 characters)
     attempts       SMALLINT NOT NULL DEFAULT 0,        -- guesses, blocked at constant.OTP_MAX_ATTEMPTS
     expires_at     TIMESTAMPTZ NOT NULL,
@@ -121,7 +124,7 @@ CREATE TRIGGER trg_otp_codes_updated_at BEFORE UPDATE ON otp_codes
 -- age_18_plus     "I am 18 or older."
 -- terms_privacy   "I agree to the Terms and the Privacy Policy."
 -- reference_check "rôle. may contact my former employers or managers…" (job seekers)
--- face_match      "I agree to a live face match…" (verification screen, separate from the Terms)
+-- face_match      no longer asked (there is no face match step); kept in the list for rows saved before
 CREATE TABLE user_consents (
     id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id       BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,

@@ -6,7 +6,7 @@ import { create } from 'zustand';
 export type ModalKind =
   | 'filters' | 'rules' | 'badge' | 'fit' | 'jd' | 'case' | 'report' | 'notes' | 'meeting' | 'slot'
   | 'sendwarn' | 'referral' | 'giveref' | 'delete' | 'nothired' | 'delchat' | 'cmenu' | 'climit'
-  | 'job' | 'verifypending' | 'verify';
+  | 'job' | 'verifypending' | 'verify' | 'changeemail' | 'changephone';
 
 interface ToastState {
   msg: string;

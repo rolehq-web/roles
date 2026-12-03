@@ -10,7 +10,7 @@ export const onboardingService = {
   companyType: (company_type: CompanyType) => api<OnboardingStatus>('POST', '/onboarding/company-type', { company_type }),
   documents: (step: DocStep, fd: FormData) =>
     api<OnboardingStatus & { allowed_types?: string[] }>('POST', `/onboarding/documents/${step}`, fd),
-  identity: () => api<OnboardingStatus>('POST', '/onboarding/identity', { accept_face_match: true }),
+  identity: () => api<OnboardingStatus>('POST', '/onboarding/identity', {}),
   clientAttestation: (client_name: string, client_email: string) =>
     api<OnboardingStatus>('POST', '/onboarding/client-attestation', { client_name, client_email }),
   domain: (domain: string) => api<OnboardingStatus>('POST', '/onboarding/domain', { domain }),

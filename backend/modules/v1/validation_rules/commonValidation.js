@@ -26,6 +26,19 @@ export const mobileNumber = Joi.string().trim().pattern(/^\d{7,15}$/)
 // Indian mobile number: 10 digits starting with 6–9
 export const indianMobileNumber = Joi.string().trim().pattern(/^[6-9]\d{9}$/)
   .messages({ "string.pattern.base": "{#label} must be a valid 10-digit mobile number" });
+// Another country's number: 6–14 digits, and at most 15 digits together with the country code (E.164)
+const foreignMobileNumber = Joi.string().trim().pattern(/^\d{6,14}$/)
+  .custom((value, helpers) => {
+    const codeDigits = String(helpers.state.ancestors[0]?.country_code || "").replace(/\D/g, "").length;
+    return codeDigits + value.length > 15 ? helpers.error("string.pattern.base") : value;
+  })
+  .messages({ "string.pattern.base": "{#label} is not a valid mobile number for this country code" });
+// The mobile number of the country_code next to it (use both: { country_code: countryCode, mobile_number: phoneNumber.required() })
+export const phoneNumber = Joi.when("country_code", {
+  is: constant.INDIA_COUNTRY_CODE,
+  then: indianMobileNumber,
+  otherwise: foreignMobileNumber,
+});
 
 // ---------- Account ----------
 // At least one letter and one number. bcrypt only reads the first 72 bytes, so longer passwords are refused

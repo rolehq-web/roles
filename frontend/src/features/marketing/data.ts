@@ -61,7 +61,7 @@ export const BLOG_POSTS: BlogPost[] = [
     excerpt: 'Most hiring apps check only one side. Here is why rôle. checks job seekers and recruiters alike, and what that means for you.',
     body: [
       "Trust on a hiring app breaks when either side can pretend. A fake recruiter wastes a candidate's time or worse; a fake profile wastes a recruiter's.",
-      'That is why every account on rôle. confirms its identity through DigiLocker and a live face match, and then proves its education, work or company.',
+      'That is why every account on rôle. confirms its identity through DigiLocker, and then proves its education, work or company.',
       'Verification takes 2 to 5 business days, and a person reviews it. Founders without a registered company can start after the first of four stages, with limits that grow as they verify more.',
       'The result is a smaller, cleaner network where every connection starts with trust.',
     ],

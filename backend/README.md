@@ -69,8 +69,8 @@ Main tables also have `id`, `is_active`, `is_deleted` (soft delete), `created_at
 | --- | --- | --- |
 | `users` | Every account | `role` (candidate / employer), `full_name`, `email`, `country_code`, `mobile_number`, `password_hash`, `mobile_verified_at`, `email_verified_at`, `onboarding_step`, `candidate_type`, `company_type`, `verification_completed_at`, `verification_status` (pending / verified / failed), `verification_due_at`, `verification_decided_at`, `verification_failed_reason`, `failed_login_count`, `login_locked_until`, `last_login_at` |
 | `user_devices` | One login per device | `user_id`, `device_uid`, `device_type` (web / android / ios), `device_name`, `device_model`, `os_version`, `app_version`, `push_token`, `token_hash` (NULL = logged out), `ip_address`, `user_agent`, `last_login_at` |
-| `otp_codes` | SMS / email codes | `target_hash` (hash of the number / email, never the number itself), `purpose` (signup / work_email), `user_id`, `otp_hash`, `attempts`, `expires_at`, `used_at`, `request_ip` |
-| `user_consents` | What each user agreed to | `user_id`, `consent_type` (age_18_plus, terms_privacy, reference_check, face_match), `version`, `ip_address`, `user_agent` |
+| `otp_codes` | SMS / email codes | `target_hash` (hash of the number / email, never the number itself), `purpose` (signup / signup_email / work_email / forgot_password / email_change / phone_change), `user_id`, `otp_hash`, `attempts`, `expires_at`, `used_at`, `request_ip` |
+| `user_consents` | What each user agreed to | `user_id`, `consent_type` (age_18_plus, terms_privacy, reference_check; face_match only on old rows), `version`, `ip_address`, `user_agent` |
 | `verification_steps` | One row per verification step | `user_id`, `step_key`, `status` (submitted / verified / rejected), `doc_type`, `business_type`, `client_name`, `client_email`, `domain`, `work_email`, `provider` |
 | `verification_documents` | Uploaded files | `user_id`, `step_id`, `original_name`, `stored_name` (path of the encrypted file), `file_type`, `size_bytes`, `sha256` (the same file can't be uploaded twice) |
 | `jobs` | Job listings posted by recruiters | `employer_id`, `title`, `company_name`, `location`, `job_type`, `work_mode`, `salary_min`, `salary_max`, `description` |
@@ -80,17 +80,28 @@ Main tables also have `id`, `is_active`, `is_deleted` (soft delete), `created_at
 Everything hangs off `users.id`: a user has many `verification_steps`, each step has many `verification_documents`, and
 each job has many `job_applications`.
 
-## APIs (22, plus `GET /health`)
+## APIs (30, plus `GET /health`)
 
 All paths start with `/api/v1`.
 
-### Auth (3, no login)
+### Auth (6, no login)
 
 | API | What it does |
 | --- | --- |
-| `POST /auth/send-otp` | Sends an SMS code to the mobile number (outside production the code is always `123456`) |
-| `POST /auth/signup` | Checks the code, then saves the user, consents and device login in one transaction |
+| `POST /auth/send-otp` | Sends the sign-up SMS code to the mobile number (outside production every code is `123456`) |
+| `POST /auth/send-email-otp` | Sends the sign-up code to the email |
+| `POST /auth/signup` | Checks both codes, then saves the user, consents and device login in one transaction |
 | `POST /auth/login` | Email + password. 5 wrong passwords lock the account for 15 minutes |
+| `POST /auth/forgot-password` | Emails a reset code (same answer whether or not the email has an account) |
+| `POST /auth/reset-password` | Code + new password; logs out every device |
+
+### Account (5, login required)
+
+| API | What it does |
+| --- | --- |
+| `POST /account/email/send-code`, `POST /account/email/verify` | Change email: code to the new address, then code + current password |
+| `POST /account/phone/send-code`, `POST /account/phone/verify` | Change phone: SMS code to the new number, then code + current password |
+| `DELETE /account` | Current password; deletes the account and its documents, profile and applications, closes its jobs |
 
 ### Onboarding (11, login required)
 
@@ -98,7 +109,7 @@ All paths start with `/api/v1`.
 | --- | --- | --- |
 | `GET /onboarding/status` | both | Where the user is and which steps are left |
 | `POST /onboarding/documents/:step` | both | Uploads files, saved encrypted |
-| `POST /onboarding/identity` | both | Face-match consent (DigiLocker not connected yet; a stub in development) |
+| `POST /onboarding/identity` | both | DigiLocker identity (not connected yet; a stub in development). No face match |
 | `POST /onboarding/submit` | both | All steps done → verification complete |
 | `POST /onboarding/candidate-type` | job seekers | Picks full_time / freelancer / intern |
 | `POST /onboarding/client-attestation` | freelancers | Client's name and email |
@@ -134,7 +145,7 @@ midway loses nothing.
 **Job seeker (candidate):**
 
 ```
-signup (send-otp → signup)
+signup (send-otp + send-email-otp → signup)
   → institution_verification : upload the institution document
   → candidate_type           : pick full_time / freelancer / intern
   → candidate_verification   : the steps of the picked type

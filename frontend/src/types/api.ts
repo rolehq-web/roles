@@ -26,6 +26,8 @@ export interface User {
   role: Role;
   full_name: string;
   email: string;
+  /** The email was confirmed with a code (sign-up, change email or password reset). */
+  email_verified: boolean;
   country_code: string;
   mobile_number: string;
   onboarding_step: NextStep;
@@ -71,7 +73,6 @@ export interface OnboardingStatus {
   candidate_type: CandidateType | null;
   company_type: CompanyType | null;
   steps: VerificationStep[];
-  face_match_accepted: boolean;
   can_submit: boolean;
   founder: FounderInfo | null;
   verification_completed_at: string | null;

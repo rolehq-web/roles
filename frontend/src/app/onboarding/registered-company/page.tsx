@@ -27,9 +27,8 @@ export default function RegisteredCompanyPage() {
           ),
           btn: 'Upload',
         },
-        { k: 'co2', title: 'Identity verification', sub: 'Face scan + DigiLocker', btn: 'Start' },
+        { k: 'co2', title: 'Identity verification', sub: 'Through DigiLocker', btn: 'Start' },
       ]}
-      result="Result in 2–5 business days"
     />
   );
 }

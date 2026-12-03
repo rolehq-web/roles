@@ -54,9 +54,9 @@ export function LoginForm({ roleParam }: { roleParam: Role | null }) {
         <div className="panel">
           <Field label="Email" type="email" placeholder={emp ? 'name@yourcompany.com' : 'name@example.com'} autoComplete="username" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} />
           <Field label="Password" type="password" placeholder="Your password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          <button type="button" className="link mt12" onClick={() => toast('Password reset instructions are coming soon.')}>
+          <Link className="link mt12" style={{ display: 'inline-block' }} href={`${ROUTES.forgotPassword}?as=${emp ? 'recruiter' : 'candidate'}`}>
             Forgot password?
-          </button>
+          </Link>
         </div>
         <button type="submit" className="btn clay mt24" disabled={busy}>
           {busy ? 'Logging in…' : 'Log in'}

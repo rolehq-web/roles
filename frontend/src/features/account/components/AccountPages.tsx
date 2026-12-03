@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { ROUTES } from '@/constants/routes';
 import { Icon } from '@/components/ui/Icon';
-import { useRole } from '@/store/session-store';
+import { useRole, useSession } from '@/store/session-store';
 import { openModal, toast } from '@/store/ui-store';
 import { useApp } from '@/store/app-store';
 
@@ -31,13 +31,13 @@ export function VerificationSummary() {
   const rows: Array<[string, string]> = cand
     ? [
         ['Institution verification', 'ID card, bonafide letter, or graduation certificate'],
-        ['Identity match', 'DigiLocker + face scan'],
+        ['Identity match', 'Through DigiLocker'],
         ['Employment check', '3 payslips or receipts, or an employment letter (with stamp)'],
         ['Resume + docs', 'Resume checked against proof and certificates'],
       ]
     : [
         ['Registration proof', '1 doc for OPC, 2 for Pvt Ltd/LLP'],
-        ['Identity verification', 'Face scan + DigiLocker'],
+        ['Identity verification', 'Through DigiLocker'],
       ];
   return (
     <div className="wrap" style={{ maxWidth: 820 }}>
@@ -130,11 +130,32 @@ export function HideAndBlock() {
 }
 
 export function ManageAccount() {
+  const user = useSession((st) => st.user);
   return (
     <div className="wrap" style={{ maxWidth: 820 }}>
       <VRow
+        t="Email"
+        s={(user?.email || '') + (user && !user.email_verified ? ' · not confirmed yet' : '') + ' · used to log in and to reset your password'}
+        right={
+          <button className="btn line sm" onClick={() => openModal('changeemail')}>
+            Change
+          </button>
+        }
+      />
+      <div className="mt12" />
+      <VRow
+        t="Phone"
+        s={user ? `${user.country_code} ${user.mobile_number}` : ''}
+        right={
+          <button className="btn line sm" onClick={() => openModal('changephone')}>
+            Change
+          </button>
+        }
+      />
+      <div className="mt12" />
+      <VRow
         t="Delete account"
-        s="Permanent. Your profile, chats and Credits are removed."
+        s="Permanent. Your profile, documents and applications are removed, and your jobs are closed."
         right={
           <button className="btn sm" style={{ background: 'var(--red)', color: '#fff' }} onClick={() => openModal('delete')}>
             Delete

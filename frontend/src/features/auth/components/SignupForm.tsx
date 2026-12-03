@@ -3,7 +3,6 @@ import Link from 'next/link';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { Role } from '@/types/api';
 import { ROUTES } from '@/constants/routes';
-import { DEFAULT_COUNTRY_CODE } from '@/constants/countries';
 import { Field } from '@/components/ui/Field';
 import { BackLink } from '@/components/ui/BackLink';
 import { toast } from '@/store/ui-store';
@@ -13,7 +12,8 @@ import { errMsg } from '@/services/api-client';
 import { StepBar } from '@/features/onboarding/components/parts';
 import { afterAuth } from '../actions';
 import { usePageRole } from '../hooks';
-import { PhoneOtpField, type PhoneOtpValue } from './PhoneOtpField';
+import { emptyPhone, PhoneOtpField, type PhoneOtpValue } from './PhoneOtpField';
+import { cleanEmail, EmailOtpField, emptyEmail, type EmailOtpValue } from './EmailOtpField';
 
 function Tick({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
   return (
@@ -25,27 +25,37 @@ function Tick({ checked, onChange, children }: { checked: boolean; onChange: (v:
 }
 
 /**
- * Create an account: 1) "Send code" sends an SMS code (/auth/send-otp),
- * 2) "Create account" sends everything with the code to /auth/signup, which checks the code
- * and saves the user, the consents and this device's login in one go.
+ * Create an account: 1) "Send code" next to Email emails a code (/auth/send-email-otp) and "Send code" next to
+ * Phone sends an SMS code (/auth/send-otp), 2) "Create account" sends everything with both codes to /auth/signup,
+ * which checks them and saves the user, the consents and this device's login in one go.
  */
 export function SignupForm({ roleParam }: { roleParam: Role | null }) {
   const role = usePageRole(roleParam);
   const emp = role === 'employer';
-  const [f, setF] = useState({ name: '', email: '', password: '' });
-  const [phone, setPhone] = useState<PhoneOtpValue>({ cc: DEFAULT_COUNTRY_CODE, mobile: '', otp: '', sentTo: '' });
+  const [f, setF] = useState({ name: '', password: '' });
+  const [mail, setMail] = useState<EmailOtpValue>(emptyEmail);
+  const [phone, setPhone] = useState<PhoneOtpValue>(emptyPhone);
   const [ticks, setTicks] = useState({ adult: false, terms: false, refs: false });
   const [busy, setBusy] = useState(false);
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   const allTicked = ticks.adult && ticks.terms && (emp || ticks.refs);
   const codeSent = !!phone.sentTo && phone.sentTo === phone.cc + phone.mobile;
-  const ready = allTicked && codeSent && /^\d{6}$/.test(phone.otp);
+  const emailCodeSent = !!mail.sentTo && mail.sentTo === cleanEmail(mail.email);
+  const ready = allTicked && codeSent && emailCodeSent && /^\d{6}$/.test(phone.otp) && /^\d{6}$/.test(mail.otp);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!f.name.trim() || !f.email.trim() || !f.password) {
+    if (!f.name.trim() || !mail.email.trim() || !f.password) {
       toast('Fill in your name, email and password.');
+      return;
+    }
+    if (!emailCodeSent) {
+      toast('Send the code to your email first.');
+      return;
+    }
+    if (!/^\d{6}$/.test(mail.otp)) {
+      toast('Enter the 6 digit code from the email.');
       return;
     }
     if (!codeSent) {
@@ -60,7 +70,8 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
     const j = await authService.signup({
       role: emp ? 'employer' : 'candidate',
       full_name: f.name.trim(),
-      email: f.email.trim().toLowerCase(),
+      email: cleanEmail(mail.email),
+      email_otp: mail.otp,
       password: f.password,
       country_code: phone.cc,
       mobile_number: phone.mobile,
@@ -73,7 +84,8 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
     });
     setBusy(false);
     if (j.code !== 1 || !j.data) {
-      toast(errMsg(j));
+      const which = j.data?.field === 'email_otp' ? 'Check the code from your email.' : j.data?.field === 'otp' ? 'Check the code from the SMS.' : '';
+      toast(errMsg(j), which);
       return;
     }
     await afterAuth(j.data, ['Account created.', 'Next: verification.']);
@@ -98,18 +110,15 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
           <div className={emp ? 'panel mt24' : 'panel'}>
             <Field label="Name" placeholder="Your full name" autoComplete="name" value={f.name} onChange={set('name')} />
             {emp ? (
-              <Field
+              <EmailOtpField
+                value={mail}
+                onChange={setMail}
                 label="Company email"
-                type="email"
                 placeholder="name@yourcompany.com"
-                autoComplete="email"
-                spellCheck={false}
-                value={f.email}
-                onChange={set('email')}
                 hint={<span style={{ color: 'var(--on-ink-3)' }}>Founder, or no work email yet? Use your regular email.</span>}
               />
             ) : (
-              <Field label="Personal email" type="email" placeholder="name@example.com" autoComplete="email" spellCheck={false} value={f.email} onChange={set('email')} />
+              <EmailOtpField value={mail} onChange={setMail} label="Personal email" placeholder="name@example.com" />
             )}
             <Field label="Password" type="password" placeholder="Choose a password" autoComplete="new-password" value={f.password} onChange={set('password')} hint="At least 8 characters, with a letter and a number." />
             <PhoneOtpField value={phone} onChange={setPhone} />

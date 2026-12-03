@@ -43,7 +43,7 @@ const en = {
 	rest_user_email_not_found: "This email is not registered",
 	rest_keywords_otp_sent: "OTP sent successfully",
 	rest_otp_wait_before_resend: "Please wait before requesting a new OTP",
-	rest_otp_limit_reached: "Too many codes were requested for this number. Please try again in an hour",
+	rest_otp_limit_reached: "Too many codes were requested. Please try again in an hour",
 	rest_sms_failed: "We couldn't send the SMS right now. Please try again in a few minutes",
 	rest_too_many_requests: "Too many attempts. Please wait a few minutes and try again",
 	rest_invalid_otp: "Invalid OTP",
@@ -57,12 +57,11 @@ const en = {
 	rest_onboarding_saved: "Saved",
 	rest_identity_verified: "Identity verified",
 	rest_identity_unavailable: "Identity verification is not available yet. Please try again later",
-	rest_verification_submitted: "Verification complete. Welcome to rôle.",
+	rest_verification_submitted: "Submitted. You can use rôle. while we check your documents (up to 7 days)",
 	rest_verification_incomplete: "Please finish every step before you submit",
 	rest_verification_locked: "Your verification is complete and can no longer be changed",
 	rest_step_locked: "Please finish the previous step first",
 	rest_step_not_available: "This step is not available for your account right now",
-	rest_face_match_required: "Please agree to the live face match first",
 	rest_client_email_own: "Enter your client's email, not your own",
 	rest_file_required: "Please choose a file to upload",
 	rest_doc_type_required: "Please choose the document type",
@@ -101,6 +100,15 @@ const en = {
 	rest_profile_no_resume_found: "We couldn't find a resume in your documents. Please fill in your card yourself",
 	rest_profile_build_failed: "We couldn't build your card right now. Please try again, or fill it in yourself",
 	rest_profile_not_allowed: "Please complete your verification before you set up your profile",
+
+	// Sign-up email code, password reset, account (change email / phone, delete)
+	rest_signup_email_code_sent: "Code sent to your email",
+	rest_reset_code_sent: "If an account uses this email, we have sent a code to it",
+	rest_password_reset: "Your password has been reset. Please log in with your new password",
+	rest_email_same: "This is already your email",
+	rest_mobile_same: "This is already your mobile number",
+	rest_mobile_updated_successfully: "Mobile number updated successfully",
+	rest_account_deleted: "Your account has been deleted",
 };
 
 export default en;

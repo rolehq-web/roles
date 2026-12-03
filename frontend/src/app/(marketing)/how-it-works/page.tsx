@@ -12,7 +12,7 @@ export default function HowItWorksPage() {
       <section className="lpsec">
         <div className="lpsteps">
           <Step n={1} title="Get verified">
-            Confirm your identity through DigiLocker and a live face match, then your education, work or company. A person reviews every account.
+            Confirm your identity through DigiLocker, then your education, work or company. A person reviews every account.
           </Step>
           <Step n={2} title="Discover">
             Swipe through verified profiles. Each card shows pay, location, notice period and a match score.

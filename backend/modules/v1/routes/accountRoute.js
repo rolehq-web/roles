@@ -1,0 +1,27 @@
+import express from "express";
+import accountController from "../controllers/accountController.js";
+import middleware from "../../../middleware/middleware.js";
+import schemas from "../validation_rules/accountValidation.js";
+import constant from "../../../config/constant.js";
+
+const { emailSendCodeSchema, emailVerifySchema, phoneSendCodeSchema, phoneVerifySchema, deleteAccountSchema } = schemas;
+const { RATE_LIMITS, ROLES } = constant;
+
+const accountRoutes = express.Router();
+
+const anyRole = middleware.allowedRoles(ROLES.CANDIDATE, ROLES.EMPLOYER);
+// Codes and password checks: per-IP limit (the codes also have per-address limits, the password the login lock)
+const accountLimit = middleware.rateLimiter(RATE_LIMITS.ACCOUNT.max, RATE_LIMITS.ACCOUNT.minutes);
+
+// ---------- Change email: code to the new address, then code + current password ----------
+accountRoutes.post("/email/send-code", accountLimit, anyRole, middleware.validateJoi(emailSendCodeSchema), accountController.sendEmailCode);
+accountRoutes.post("/email/verify", accountLimit, anyRole, middleware.validateJoi(emailVerifySchema), accountController.verifyEmail);
+
+// ---------- Change phone: SMS code to the new number, then code + current password ----------
+accountRoutes.post("/phone/send-code", accountLimit, anyRole, middleware.validateJoi(phoneSendCodeSchema), accountController.sendPhoneCode);
+accountRoutes.post("/phone/verify", accountLimit, anyRole, middleware.validateJoi(phoneVerifySchema), accountController.verifyPhone);
+
+// ---------- Delete account (current password) ----------
+accountRoutes.delete("/", accountLimit, anyRole, middleware.validateJoi(deleteAccountSchema), accountController.deleteAccount);
+
+export default accountRoutes;

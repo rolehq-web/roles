@@ -15,11 +15,10 @@ export default function FullTimePage() {
         </>
       }
       steps={[
-        { k: 'w2', title: 'Identity match', sub: 'DigiLocker + face scan', btn: 'Start' },
+        { k: 'w2', title: 'Identity match', sub: 'Through DigiLocker', btn: 'Start' },
         { k: 'w1', title: 'Employment check', sub: '3 payslips or receipts, or an employment letter (with stamp)', btn: 'Upload' },
         { k: 'w3', title: 'Resume + docs', sub: 'Resume checked against proof and certificates', btn: 'Upload' },
       ]}
-      result="Result in 2–5 days"
     />
   );
 }

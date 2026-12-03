@@ -1,6 +1,7 @@
 import db from "./db.js";
 import common from "./common.js";
 import constant from "./constant.js";
+import mail from "./mail.js";
 
 const { OTP_EXPIRY_MINUTES, OTP_RESEND_SECONDS, OTP_MAX_PER_HOUR, OTP_MAX_ATTEMPTS } = constant;
 
@@ -28,7 +29,8 @@ const otp = {
             return { errorKey: "rest_otp_limit_reached" };
         }
 
-        const code = common.generateOtp();
+        // An email code that is really emailed (MAIL_ENABLED=true outside production) is random; others are 123456 in development
+        const code = common.generateOtp(constant.EMAIL_OTP_PURPOSES.includes(purpose) && mail.isMailEnabled());
         const saved = await db.query(
             `INSERT INTO otp_codes (target_hash, purpose, user_id, otp_hash, expires_at, request_ip)
              VALUES ($1, $2, $3, $4, NOW() + make_interval(mins => $5::int), $6)

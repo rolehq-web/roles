@@ -11,11 +11,10 @@ export default function FreelancerPage() {
       eyebrow="Freelancer"
       title={<em className="c">Freelancer</em>}
       steps={[
-        { k: 'f3', title: 'Identity match', sub: 'DigiLocker + face scan', btn: 'Start' },
+        { k: 'f3', title: 'Identity match', sub: 'Through DigiLocker', btn: 'Start' },
         { k: 'f1', title: 'Client attestation', sub: 'Enter client name + email. We email them directly; you are in CC.', btn: 'Send' },
         { k: 'f2', title: 'Case studies', sub: 'Attach your past work', btn: 'Attach' },
       ]}
-      result="Result in 2–5 days"
     />
   );
 }

@@ -2,17 +2,8 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import jwt from "jsonwebtoken";
-import nodemailer from "nodemailer";
 import db from "./db.js";
 import constant from "./constant.js";
-
-// Gmail (or any SMTP server) from .env. For Gmail use an App Password, not the account password
-const mailer = nodemailer.createTransport({
-    host: process.env.SMTP_HOST || "smtp.gmail.com",
-    port: Number(process.env.SMTP_PORT) || 587,
-    secure: false,
-    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD },
-});
 
 const common = {
     // Unique checker (email, mobile number, username…): true when no row in `table` has these values.
@@ -36,9 +27,10 @@ const common = {
         return result.rows.length === 0;
     },
 
-    // 6-digit OTP. Outside production it is always constant.DEV_OTP (123456) for easy testing
-    generateOtp() {
-        if (process.env.NODE_ENV !== "production") {
+    // 6-digit OTP. Outside production it is constant.DEV_OTP (123456) for easy testing, unless the code is really
+    // delivered (an email code with MAIL_ENABLED=true): then it is random like in production
+    generateOtp(reallySent = false) {
+        if (process.env.NODE_ENV !== "production" && !reallySent) {
             return constant.DEV_OTP;
         }
         return String(crypto.randomInt(100000, 1000000));
@@ -147,11 +139,6 @@ const common = {
             return;
         }
         throw new Error("SMS provider is not set up");
-    },
-
-    // await common.sendMail({ to: email, subject: "Your OTP", html: createOtpMailTemplate({ otp }) })
-    async sendMail({ to, subject, html }) {
-        return mailer.sendMail({ from: process.env.MAIL_FROM || process.env.SMTP_USER, to, subject, html });
     },
 
     // Full link for a file saved in uploads/ (a link that is already full is returned as it is)

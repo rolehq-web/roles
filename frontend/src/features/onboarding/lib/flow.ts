@@ -89,7 +89,7 @@ export const DOC_STEP = {
   fl2: 'company_registration',
 } as const;
 
-/** Identity (DigiLocker + face match) step keys. */
+/** Identity (DigiLocker) step keys. */
 export const IDENTITY_KEYS: StepKey[] = ['w2', 'f3', 'i1', 'co2', 'fl1'];
 
 export const FOUNDER_KEYS: StepKey[] = ['fl1', 'fl2', 'fl3', 'fl4'];

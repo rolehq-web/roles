@@ -4,6 +4,7 @@ import common from "../../../config/common.js";
 import constant from "../../../config/constant.js";
 import middleware from "../../../middleware/middleware.js";
 import otp from "../../../config/otp.js";
+import mail from "../../../config/mail.js";
 import { loadResumePoint } from "./onboardingModule.js";
 
 const { OTP_PURPOSE, OTP_EXPIRY_MINUTES, OTP_RESEND_SECONDS, CONSENT_TYPES, DB_ERROR } = constant;
@@ -12,12 +13,16 @@ const { OTP_PURPOSE, OTP_EXPIRY_MINUTES, OTP_RESEND_SECONDS, CONSENT_TYPES, DB_E
 // and the response time doesn't tell an attacker which emails are registered
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync("no-such-account", constant.BCRYPT_ROUNDS);
 
+// What a "code sent" answer tells the app
+const codeSentData = () => ({ expires_in_seconds: OTP_EXPIRY_MINUTES * 60, resend_after_seconds: OTP_RESEND_SECONDS });
+
 // The user fields the app receives (never password_hash or the login-protection columns)
-const userResponse = (user) => ({
+export const userResponse = (user) => ({
     id: user.id,
     role: user.role,
     full_name: user.full_name,
     email: user.email,
+    email_verified: Boolean(user.email_verified_at),
     country_code: user.country_code,
     mobile_number: user.mobile_number,
     onboarding_step: user.onboarding_step,
@@ -25,6 +30,45 @@ const userResponse = (user) => ({
     company_type: user.company_type ?? null,
     created_at: user.created_at,
 });
+
+// A wrong password counts towards the login lock: after LOGIN_MAX_FAILS in a row the account waits
+// LOGIN_LOCK_MINUTES (the count restarts when the lock starts, so each lock lasts LOGIN_LOCK_MINUTES)
+const recordWrongPassword = (userId) => db.query(
+    `UPDATE users
+     SET login_locked_until = CASE WHEN failed_login_count + 1 >= $2
+                                   THEN NOW() + make_interval(mins => $3::int) ELSE login_locked_until END,
+         failed_login_count = CASE WHEN failed_login_count + 1 >= $2 THEN 0 ELSE failed_login_count + 1 END
+     WHERE id = $1`,
+    [userId, constant.LOGIN_MAX_FAILS, constant.LOGIN_LOCK_MINUTES],
+);
+
+// For logged-in APIs that ask for the password again (change email / phone, delete account).
+// Wrong guesses count towards the same lock as login. Returns null, or the language key of the reason
+export const checkPassword = async (userId, password) => {
+    const result = await db.query(
+        "SELECT password_hash, login_locked_until > NOW() AS is_locked FROM users WHERE id = $1 AND is_deleted = 0",
+        [userId],
+    );
+    const user = result.rows[0];
+    if (!user) {
+        return "rest_user_not_found";
+    }
+    if (user.is_locked) {
+        return "rest_login_locked";
+    }
+    if (!(await bcrypt.compare(password, user.password_hash))) {
+        await recordWrongPassword(userId);
+        return "rest_old_password_incorrect";
+    }
+    await db.query("UPDATE users SET failed_login_count = 0 WHERE id = $1", [userId]);
+    return null;
+};
+
+// Logs the user out on every device (password reset, account deleted). client: the transaction's client
+export const logoutEverywhere = (userId, client = db) => client.query(
+    "UPDATE user_devices SET token_hash = NULL, is_active = 0 WHERE user_id = $1 AND is_deleted = 0",
+    [userId],
+);
 
 // Two sign-ups with the same email / mobile at the same moment can both pass checkunique;
 // the database's unique index then stops the second one, and this turns it into the friendly message
@@ -37,17 +81,21 @@ const sendSaveError = (res, where, error) => {
 };
 
 const authModule = {
-    // Sends an SMS code (limits per number in config/otp.js). The number itself is not saved, only its hash
+    // Sign-up SMS code (limits per number in config/otp.js). The number itself is not saved, only its hash
     async sendOtp(request, res) {
         try {
-            const { country_code, mobile_number, purpose } = request;
+            const { country_code, mobile_number } = request;
 
-            // Sign-up: no code for a number that already has an account
-            if (purpose === OTP_PURPOSE.SIGNUP && !(await common.checkunique("users", { country_code, mobile_number }))) {
+            // No code for a number that already has an account
+            if (!(await common.checkunique("users", { country_code, mobile_number }))) {
                 return middleware.sendError(res, "rest_user_mobile_already_exists");
             }
 
-            const created = await otp.create({ target_hash: common.hashPhone(country_code, mobile_number), purpose, ip: request.ip });
+            const created = await otp.create({
+                target_hash: common.hashPhone(country_code, mobile_number),
+                purpose: OTP_PURPOSE.SIGNUP,
+                ip: request.ip,
+            });
             if (created.errorKey) {
                 return middleware.sendError(res, created.errorKey, created.data);
             }
@@ -64,17 +112,43 @@ const authModule = {
                 return middleware.sendError(res, "rest_sms_failed");
             }
 
-            return middleware.sendSuccess(res, "rest_keywords_otp_sent", {
-                expires_in_seconds: OTP_EXPIRY_MINUTES * 60,
-                resend_after_seconds: OTP_RESEND_SECONDS,
-            });
+            return middleware.sendSuccess(res, "rest_keywords_otp_sent", codeSentData());
         } catch (error) {
             return middleware.sendServerError(res, "authModule.sendOtp", error);
         }
     },
 
-    // Creates the account after the SMS code is checked. The code is used up, and the user, their consents
-    // and their login on this device are saved, in one transaction: all of it is saved, or none of it
+    // Sign-up email code: proves the email belongs to the person signing up (same limits as the SMS code).
+    // The email is not saved here, only its hash
+    async sendEmailOtp(request, res) {
+        try {
+            const { email } = request;
+
+            if (!(await common.checkunique("users", { email }))) {
+                return middleware.sendError(res, "rest_email_already_exists");
+            }
+
+            const created = await otp.create({ target_hash: common.hashTarget(email), purpose: OTP_PURPOSE.SIGNUP_EMAIL, ip: request.ip });
+            if (created.errorKey) {
+                return middleware.sendError(res, created.errorKey, created.data);
+            }
+
+            try {
+                await mail.sendEmail({ to: email, template: "otp", data: { code: created.code, purpose: "signup" } });
+            } catch (error) {
+                await otp.remove(created.otpId);
+                console.error("Sign-up email code not sent:", error.message);
+                return middleware.sendError(res, "rest_mail_failed");
+            }
+
+            return middleware.sendSuccess(res, "rest_signup_email_code_sent", codeSentData());
+        } catch (error) {
+            return middleware.sendServerError(res, "authModule.sendEmailOtp", error);
+        }
+    },
+
+    // Creates the account after the SMS code and the email code are checked. The codes are used up, and the user,
+    // their consents and their login on this device are saved, in one transaction: all of it is saved, or none of it
     async signUp(request, res) {
         try {
             const { role, full_name, email, password, country_code, mobile_number, ip, user_agent } = request;
@@ -92,13 +166,21 @@ const authModule = {
                 return middleware.sendError(res, "rest_user_mobile_already_exists");
             }
 
-            const otpCheck = await otp.check({
+            const phoneCheck = await otp.check({
                 target_hash: common.hashPhone(country_code, mobile_number),
                 purpose: OTP_PURPOSE.SIGNUP,
                 code: request.otp,
             });
-            if (otpCheck.errorKey) {
-                return middleware.sendError(res, otpCheck.errorKey);
+            if (phoneCheck.errorKey) {
+                return middleware.sendError(res, phoneCheck.errorKey, { field: "otp" });
+            }
+            const emailCheck = await otp.check({
+                target_hash: common.hashTarget(email),
+                purpose: OTP_PURPOSE.SIGNUP_EMAIL,
+                code: request.email_otp,
+            });
+            if (emailCheck.errorKey) {
+                return middleware.sendError(res, emailCheck.errorKey, { field: "email_otp" });
             }
 
             // Hashed before the transaction starts, so the slow bcrypt step doesn't hold a database connection
@@ -116,18 +198,19 @@ const authModule = {
             try {
                 await client.query("BEGIN");
 
-                // Two requests with the same code can't both create an account
-                if (!(await otp.markUsed(otpCheck.otpId, client))) {
+                // Two requests with the same codes can't both create an account
+                if (!(await otp.markUsed(phoneCheck.otpId, client)) || !(await otp.markUsed(emailCheck.otpId, client))) {
                     await client.query("ROLLBACK");
                     return middleware.sendError(res, "rest_invalid_otp");
                 }
 
-                // The mobile number is saved only now, after the SMS code proved it belongs to this user
+                // The mobile number and the email are saved only now, after the codes proved they belong to this user
                 const created = await client.query(
                     `INSERT INTO users (role, full_name, email, country_code, mobile_number, password_hash,
-                         mobile_verified_at, onboarding_step, last_login_at)
-                     VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7, NOW())
-                     RETURNING id, role, full_name, email, country_code, mobile_number, onboarding_step, candidate_type, company_type, created_at`,
+                         mobile_verified_at, email_verified_at, onboarding_step, last_login_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW(), $7, NOW())
+                     RETURNING id, role, full_name, email, email_verified_at, country_code, mobile_number, onboarding_step,
+                               candidate_type, company_type, created_at`,
                     [role, full_name, email, country_code, mobile_number, password_hash, constant.SIGNUP_NEXT_STEP[role]],
                 );
                 user = created.rows[0];
@@ -171,9 +254,9 @@ const authModule = {
             const { email, password } = request;
 
             const result = await db.query(
-                `SELECT id, role, full_name, email, country_code, mobile_number, password_hash, onboarding_step,
-                        candidate_type, company_type, is_active, login_locked_until > NOW() AS is_locked, created_at,
-                        verification_status, verification_failed_reason
+                `SELECT id, role, full_name, email, email_verified_at, country_code, mobile_number, password_hash,
+                        onboarding_step, candidate_type, company_type, is_active, login_locked_until > NOW() AS is_locked,
+                        created_at, verification_status, verification_failed_reason
                  FROM users
                  WHERE email = $1 AND is_deleted = 0`,
                 [email],
@@ -190,15 +273,7 @@ const authModule = {
 
             const isPasswordRight = await bcrypt.compare(password, user.password_hash);
             if (!isPasswordRight) {
-                // The count restarts when the lock starts, so each lock lasts LOGIN_LOCK_MINUTES
-                await db.query(
-                    `UPDATE users
-                     SET login_locked_until = CASE WHEN failed_login_count + 1 >= $2
-                                                   THEN NOW() + make_interval(mins => $3::int) ELSE login_locked_until END,
-                         failed_login_count = CASE WHEN failed_login_count + 1 >= $2 THEN 0 ELSE failed_login_count + 1 END
-                     WHERE id = $1`,
-                    [user.id, constant.LOGIN_MAX_FAILS, constant.LOGIN_LOCK_MINUTES],
-                );
+                await recordWrongPassword(user.id);
                 return middleware.sendError(res, "rest_invalid_login_credentials");
             }
 
@@ -227,6 +302,88 @@ const authModule = {
             });
         } catch (error) {
             return middleware.sendServerError(res, "authModule.login", error);
+        }
+    },
+
+    // "Forgot password?": emails a reset code. The answer is the same whether or not an account uses the email
+    // (a code is made either way and the email is sent in the background), so it can't be used to find accounts
+    async forgotPassword(request, res) {
+        try {
+            const { email } = request;
+
+            const created = await otp.create({ target_hash: common.hashTarget(email), purpose: OTP_PURPOSE.FORGOT_PASSWORD, ip: request.ip });
+            if (created.errorKey) {
+                return middleware.sendError(res, created.errorKey, created.data);
+            }
+
+            const result = await db.query(
+                "SELECT full_name FROM users WHERE email = $1 AND is_deleted = 0 AND is_active = 1",
+                [email],
+            );
+            const user = result.rows[0];
+            if (user) {
+                mail.sendEmail({ to: email, template: "otp", data: { code: created.code, purpose: "forgot_password", name: user.full_name } })
+                    .catch(async (error) => {
+                        console.error("Password reset email not sent:", error.message);
+                        await otp.remove(created.otpId).catch(() => {});
+                    });
+            }
+
+            return middleware.sendSuccess(res, "rest_reset_code_sent", codeSentData());
+        } catch (error) {
+            return middleware.sendServerError(res, "authModule.forgotPassword", error);
+        }
+    },
+
+    // "Reset password": the emailed code sets a new password. The login lock is lifted, the email counts as
+    // confirmed (the code reached it), and every device is logged out so an old session can't stay in
+    async resetPassword(request, res) {
+        try {
+            const { email, password } = request;
+
+            const result = await db.query(
+                "SELECT id, full_name FROM users WHERE email = $1 AND is_deleted = 0 AND is_active = 1",
+                [email],
+            );
+            const user = result.rows[0];
+            if (!user) {
+                return middleware.sendError(res, "rest_invalid_otp");
+            }
+
+            const otpCheck = await otp.check({ target_hash: common.hashTarget(email), purpose: OTP_PURPOSE.FORGOT_PASSWORD, code: request.otp });
+            if (otpCheck.errorKey) {
+                return middleware.sendError(res, otpCheck.errorKey);
+            }
+
+            const password_hash = await bcrypt.hash(password, constant.BCRYPT_ROUNDS);
+
+            const client = await db.connect();
+            try {
+                await client.query("BEGIN");
+                if (!(await otp.markUsed(otpCheck.otpId, client))) {
+                    await client.query("ROLLBACK");
+                    return middleware.sendError(res, "rest_invalid_otp");
+                }
+                await client.query(
+                    `UPDATE users SET password_hash = $2, failed_login_count = 0, login_locked_until = NULL,
+                         email_verified_at = COALESCE(email_verified_at, NOW())
+                     WHERE id = $1`,
+                    [user.id, password_hash],
+                );
+                await logoutEverywhere(user.id, client);
+                await client.query("COMMIT");
+            } catch (error) {
+                await client.query("ROLLBACK");
+                throw error;
+            } finally {
+                client.release();
+            }
+
+            // Security notice: if someone else reset the password, the owner finds out
+            mail.sendEmailLater({ to: email, template: "password_changed", data: { name: user.full_name } });
+            return middleware.sendSuccess(res, "rest_password_reset");
+        } catch (error) {
+            return middleware.sendServerError(res, "authModule.resetPassword", error);
         }
     },
 };

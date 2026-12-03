@@ -3,8 +3,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { useSession } from '@/store/session-store';
-import { openModal, toast } from '@/store/ui-store';
-import { doneSteps, IDENTITY_KEYS, type StepKey } from '../lib/flow';
+import { openModal } from '@/store/ui-store';
+import { doneSteps, type StepKey } from '../lib/flow';
 import { submitVerification } from '../actions';
 
 /** Which steps are done, from the backend status. */
@@ -24,12 +24,8 @@ export function StepBar({ n, of }: { n: number; of: number }) {
   );
 }
 
-/** Open the pop-up of a step. Identity steps need the face-match consent first. */
+/** Open the pop-up of a step. */
 export function startStep(k: StepKey) {
-  if (IDENTITY_KEYS.indexOf(k) >= 0 && !useSession.getState().faceOk) {
-    toast('Tick the face match consent first.', 'It is a separate consent from the Terms.');
-    return;
-  }
   openModal('verify', k);
 }
 
@@ -57,22 +53,12 @@ export function VerifyRow({ k, title, sub, btn, after }: { k: StepKey; title: st
   );
 }
 
-export function FaceConsent() {
-  const faceOk = useSession((s) => s.faceOk);
-  const setFaceOk = useSession((s) => s.setFaceOk);
-  return (
-    <label className="cm-chk" style={{ margin: '14px 0 4px', alignItems: 'flex-start' }}>
-      <input type="checkbox" checked={faceOk} onChange={(e) => setFaceOk(e.target.checked)} style={{ marginTop: 3 }} />
-      <span>I agree to a live face match. rôle. compares the photo from DigiLocker with my face at this moment, then deletes the live image. This consent is separate from the Terms.</span>
-    </label>
-  );
-}
-
-export function ResultBar({ children }: { children: ReactNode }) {
+/** What happens after Submit: straight into the app, documents checked within 7 days (no waitlist). */
+export function ResultBar() {
   return (
     <div className="resbar">
-      <div className="t">Verified or waitlisted</div>
-      <div className="s">{children}</div>
+      <div className="t">Use rôle. while we check</div>
+      <div className="s">After you submit, you go straight into rôle. We check your documents within 7 days, and you can use the site the whole time.</div>
     </div>
   );
 }

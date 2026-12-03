@@ -5,12 +5,12 @@ import { ROUTES } from '@/constants/routes';
 import { Icon } from '@/components/ui/Icon';
 import { BackLink } from '@/components/ui/BackLink';
 import { useSession } from '@/store/session-store';
-import { FaceConsent, StepBar, startStep, useDoneSteps } from '@/features/onboarding/components/parts';
+import { StepBar, startStep, useDoneSteps } from '@/features/onboarding/components/parts';
 import { enterApp, limitText, submitVerification } from '@/features/onboarding/actions';
 import { FOUNDER_KEYS } from '@/features/onboarding/lib/flow';
 
 const STAGES: Array<[string, string, string]> = [
-  ['Identity verification', 'Face scan + DigiLocker', 'Start'],
+  ['Identity verification', 'Through DigiLocker', 'Start'],
   ['Company registration', 'Upload one registration document', 'Upload'],
   ['Domain live', 'We check your company domain is live', 'Check'],
   ['Work email', 'Confirm a mailbox on your domain', 'Confirm'],
@@ -77,7 +77,6 @@ export default function FounderPage() {
           </div>
         );
       })}
-      <FaceConsent />
       {n >= 1 && n < 4 && (
         <div className="note mt16">
           <b>Stage {n} complete.</b> You can enter the app now with: {limitText(n - 1)}. Finish Stage {n + 1} any time to unlock {limitText(n).toLowerCase()}.

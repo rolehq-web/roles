@@ -1,3 +1,5 @@
+import COUNTRIES from "./countries.js";
+
 // App-wide settings. Secrets (DB, SMTP, JWT, API key) stay in .env
 export default {
     PORT: process.env.PORT || 5020,
@@ -16,6 +18,9 @@ export default {
         "/api/v1/auth/send-otp",
         "/api/v1/auth/signup",
         "/api/v1/auth/login",
+        "/api/v1/auth/send-email-otp",
+        "/api/v1/auth/forgot-password",
+        "/api/v1/auth/reset-password",
         "/api/v1/jobs/guest", // job listing + job detail for visitors who haven't signed up
     ],
 
@@ -25,6 +30,8 @@ export default {
         SEND_OTP: { max: 20, minutes: 15 },
         SIGNUP: { max: 20, minutes: 15 },
         LOGIN: { max: 30, minutes: 15 },
+        PASSWORD_RESET: { max: 20, minutes: 15 }, // forgot-password + reset-password
+        ACCOUNT: { max: 20, minutes: 15 },        // change email / phone (codes + password checks), delete account
         UPLOAD: { max: 30, minutes: 15 },
         JOB_LIST: { max: 300, minutes: 15 }, // guest job listing (home page / jobs page, no login)
         PROFILE_BUILD: { max: 20, minutes: 15 }, // "Build my profile": reads files and runs OCR (CPU)
@@ -52,12 +59,15 @@ export default {
     USERNAME_MAX_LENGTH: 100,
     ADDRESS_MAX_LENGTH: 256,
     DEFAULT_COUNTRY_CODE: "+91",
-    // SMS codes go only to these countries (stops SMS-cost abuse to foreign premium numbers)
-    ALLOWED_COUNTRY_CODES: ["+91"],
+    // Phone numbers of these countries can sign up (config/countries.js, same list as the frontend's picker).
+    // +91 numbers are checked as Indian mobiles (10 digits, 6–9 first); others as 6–14 digits, at most 15 with the code
+    ALLOWED_COUNTRY_CODES: [...new Set(COUNTRIES.map(([, , dial]) => dial))],
+    INDIA_COUNTRY_CODE: "+91",
 
     // ---------- Sign-up ----------
     // user_consents.consent_type, saved with CONSENT_VERSION. Change the version when the Terms change
-    CONSENT_TYPES: { AGE: "age_18_plus", TERMS: "terms_privacy", REFERENCE_CHECK: "reference_check", FACE_MATCH: "face_match" },
+    // (face_match is still allowed in the database for old rows, but there is no face match step any more)
+    CONSENT_TYPES: { AGE: "age_18_plus", TERMS: "terms_privacy", REFERENCE_CHECK: "reference_check" },
     CONSENT_VERSION: "1.0",
     // ---------- Onboarding: where each user is (users.onboarding_step); the app opens this screen after login ----------
     ONBOARDING_STEP: {
@@ -142,8 +152,14 @@ export default {
     DOCUMENT_DIR: "storage/documents",
 
     // ---------- OTP ----------
-    // signup = SMS code to the mobile number; work_email = email code to a recruiter's work email
-    OTP_PURPOSE: { SIGNUP: "signup", WORK_EMAIL: "work_email" },
+    // otp_codes.purpose. SMS: signup (sign-up phone), phone_change (new number). Email: signup_email (sign-up email),
+    // work_email (founder's work email), forgot_password (reset code), email_change (new email address)
+    OTP_PURPOSE: {
+        SIGNUP: "signup", SIGNUP_EMAIL: "signup_email", WORK_EMAIL: "work_email",
+        FORGOT_PASSWORD: "forgot_password", EMAIL_CHANGE: "email_change", PHONE_CHANGE: "phone_change",
+    },
+    // The purposes whose code goes by email (config/mail.js); the rest go by SMS
+    EMAIL_OTP_PURPOSES: ["signup_email", "work_email", "forgot_password", "email_change"],
     OTP_EXPIRY_MINUTES: 5,
     OTP_RESEND_SECONDS: 60,     // wait between two codes to one number
     OTP_MAX_PER_HOUR: 5,        // codes to one number per hour

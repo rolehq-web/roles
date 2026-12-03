@@ -13,6 +13,7 @@ export const ROUTES = {
   // auth
   login: '/login',
   signup: '/signup',
+  forgotPassword: '/forgot-password',
 
   // verification (onboarding)
   institution: '/onboarding/institution',

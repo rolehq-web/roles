@@ -43,7 +43,7 @@ const gu = {
 	rest_user_email_not_found: "આ ઇમેઇલ નોંધાયેલ નથી",
 	rest_keywords_otp_sent: "OTP સફળતાપૂર્વક મોકલાયો",
 	rest_otp_wait_before_resend: "નવો OTP માંગતા પહેલાં કૃપા કરીને રાહ જુઓ",
-	rest_otp_limit_reached: "આ નંબર માટે ઘણા બધા કોડ માંગવામાં આવ્યા છે. કૃપા કરીને એક કલાક પછી ફરી પ્રયાસ કરો",
+	rest_otp_limit_reached: "ઘણા બધા કોડ માંગવામાં આવ્યા છે. કૃપા કરીને એક કલાક પછી ફરી પ્રયાસ કરો",
 	rest_sms_failed: "અમે હમણાં SMS મોકલી શક્યા નથી. કૃપા કરીને થોડી મિનિટો પછી ફરી પ્રયાસ કરો",
 	rest_too_many_requests: "ઘણા બધા પ્રયાસો થયા. કૃપા કરીને થોડી મિનિટ રાહ જોઈને ફરી પ્રયાસ કરો",
 	rest_invalid_otp: "અમાન્ય OTP",
@@ -57,12 +57,11 @@ const gu = {
 	rest_onboarding_saved: "સાચવ્યું",
 	rest_identity_verified: "ઓળખ ચકાસાઈ",
 	rest_identity_unavailable: "ઓળખ ચકાસણી હજી ઉપલબ્ધ નથી. કૃપા કરીને પછી પ્રયાસ કરો",
-	rest_verification_submitted: "ચકાસણી પૂર્ણ થઈ. rôle. માં આપનું સ્વાગત છે",
+	rest_verification_submitted: "સબમિટ થયું. અમે તમારા દસ્તાવેજો તપાસીએ (7 દિવસ સુધી) ત્યાં સુધી તમે rôle. નો ઉપયોગ કરી શકો છો",
 	rest_verification_incomplete: "સબમિટ કરતા પહેલાં કૃપા કરીને દરેક પગલું પૂર્ણ કરો",
 	rest_verification_locked: "તમારી ચકાસણી પૂર્ણ થઈ ગઈ છે અને હવે બદલી શકાતી નથી",
 	rest_step_locked: "કૃપા કરીને પહેલાં આગળનું પગલું પૂર્ણ કરો",
 	rest_step_not_available: "આ પગલું હમણાં તમારા એકાઉન્ટ માટે ઉપલબ્ધ નથી",
-	rest_face_match_required: "કૃપા કરીને પહેલાં લાઇવ ફેસ મેચ માટે સંમતિ આપો",
 	rest_client_email_own: "તમારો નહીં, તમારા ક્લાયન્ટનો ઇમેઇલ દાખલ કરો",
 	rest_file_required: "કૃપા કરીને અપલોડ કરવા માટે ફાઇલ પસંદ કરો",
 	rest_doc_type_required: "કૃપા કરીને દસ્તાવેજનો પ્રકાર પસંદ કરો",
@@ -101,6 +100,15 @@ const gu = {
 	rest_profile_no_resume_found: "અમને તમારા દસ્તાવેજોમાં રેઝ્યૂમે મળ્યું નથી. કૃપા કરીને તમારું કાર્ડ જાતે ભરો",
 	rest_profile_build_failed: "અમે હમણાં તમારું કાર્ડ બનાવી શક્યા નથી. કૃપા કરીને ફરી પ્રયાસ કરો, અથવા તે જાતે ભરો",
 	rest_profile_not_allowed: "પ્રોફાઇલ બનાવતા પહેલા કૃપા કરીને તમારી ચકાસણી પૂર્ણ કરો",
+
+	// Sign-up email code, password reset, account (change email / phone, delete)
+	rest_signup_email_code_sent: "કોડ તમારા ઈમેલ પર મોકલવામાં આવ્યો",
+	rest_reset_code_sent: "જો આ ઈમેલથી કોઈ ખાતું હોય, તો અમે તેના પર કોડ મોકલ્યો છે",
+	rest_password_reset: "તમારો પાસવર્ડ રીસેટ થઈ ગયો છે. કૃપા કરીને નવા પાસવર્ડથી લૉગ ઇન કરો",
+	rest_email_same: "આ પહેલેથી જ તમારો ઈમેલ છે",
+	rest_mobile_same: "આ પહેલેથી જ તમારો મોબાઇલ નંબર છે",
+	rest_mobile_updated_successfully: "મોબાઇલ નંબર સફળતાપૂર્વક અપડેટ થયો",
+	rest_account_deleted: "તમારું ખાતું કાઢી નાખવામાં આવ્યું છે",
 };
 
 export default gu;

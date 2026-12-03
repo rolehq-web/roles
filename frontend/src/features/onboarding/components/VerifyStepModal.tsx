@@ -271,7 +271,7 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
   if (identity)
     return (
       <>
-        <Title a="Identity" b={idMatch ? 'match' : 'verification'} sub={idMatch ? 'DigiLocker + face scan' : 'Face scan + DigiLocker'} />
+        <Title a="Identity" b={idMatch ? 'match' : 'verification'} sub="Through DigiLocker" />
         <Field label="Name as on Aadhaar" placeholder="Full name" autoComplete="off" value={val('name')} onChange={set('name')} />
         <Field label="Aadhaar number" placeholder="0000 0000 0000" inputMode="numeric" maxLength={14} autoComplete="off" value={val('aadhaar')} onChange={(e) => setV((x) => ({ ...x, aadhaar: formatAadhaar(e.target.value) }))} />
         {actions('Authorise through DigiLocker')}

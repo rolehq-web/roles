@@ -7,8 +7,8 @@ import db from "../../../config/db.js";
 import common from "../../../config/common.js";
 import constant from "../../../config/constant.js";
 import otp from "../../../config/otp.js";
+import mail from "../../../config/mail.js";
 import middleware from "../../../middleware/middleware.js";
-import { createOtpMailTemplate } from "../../../config/mail.js";
 import { startProfileBuild } from "../../../config/profileBuilder.js";
 
 const {
@@ -112,8 +112,8 @@ export const loadFounderLimits = async (client, userId) => {
 
 // Everything the app needs to draw the verification screens and to continue where the user left off
 const buildStatus = async (userId) => {
-    // The four reads don't depend on each other: run them at the same time (each takes its own pool connection)
-    const [user, steps, docs, consent] = await Promise.all([
+    // The three reads don't depend on each other: run them at the same time (each takes its own pool connection)
+    const [user, steps, docs] = await Promise.all([
         loadUser(db, userId),
         loadSteps(db, userId),
         db.query(
@@ -121,12 +121,7 @@ const buildStatus = async (userId) => {
              FROM verification_documents WHERE user_id = $1 AND is_deleted = 0 ORDER BY id`,
             [userId],
         ),
-        db.query(
-            "SELECT 1 FROM user_consents WHERE user_id = $1 AND consent_type = $2",
-            [userId, constant.CONSENT_TYPES.FACE_MATCH],
-        ),
     ]);
-    const faceMatchAccepted = consent.rows.length > 0;
 
     const stepView = (key) => {
         const step = steps[key];
@@ -172,9 +167,7 @@ const buildStatus = async (userId) => {
         candidate_type: user.candidate_type,
         company_type: user.company_type,
         steps: flow.map(stepView),
-        face_match_accepted: faceMatchAccepted,
-        can_submit: SUBMIT_STEPS.includes(user.onboarding_step) && typePicked
-            && flow.every((key) => isDone(steps[key])) && faceMatchAccepted,
+        can_submit: SUBMIT_STEPS.includes(user.onboarding_step) && typePicked && flow.every((key) => isDone(steps[key])),
         founder,
         verification_completed_at: user.verification_completed_at,
         // The check after Submit: null before Submit; pending (until due_at, the app shows a banner), verified, failed
@@ -312,19 +305,6 @@ const checkWorkEmail = async (userId, steps, work_email) => {
         [work_email, userId],
     );
     return used.rows.length > 0 ? "rest_work_email_used" : null;
-};
-
-// The work email code. Outside production no email is sent (the code is always constant.DEV_OTP)
-const sendWorkEmailCode = async (user, work_email, code) => {
-    if (process.env.NODE_ENV !== "production") {
-        console.log("[Email not sent in development] work email code");
-        return;
-    }
-    await common.sendMail({
-        to: work_email,
-        subject: "Your rôle. work email code",
-        html: createOtpMailTemplate({ userName: user.full_name, otp: code, otpType: "work_email" }),
-    });
 };
 
 // ---------- APIs ----------
@@ -494,9 +474,8 @@ const onboardingModule = {
         }
     },
 
-    // "Identity match / verification" (DigiLocker + live face scan), job seekers and recruiters. The face-match
-    // consent is saved first.
-    // TODO: connect DigiLocker and the face-match provider. Until then the step passes automatically in
+    // "Identity verification" (DigiLocker), job seekers and recruiters. There is no face match.
+    // TODO: connect DigiLocker. Until then the step passes automatically in
     // development (provider "dev_stub") and is refused in production. Aadhaar numbers are never sent to or
     // stored by this server: DigiLocker returns the verified details itself
     async verifyIdentity(request, res) {
@@ -511,13 +490,6 @@ const onboardingModule = {
                 if (notAllowed) {
                     return notAllowed;
                 }
-                await client.query(
-                    `INSERT INTO user_consents (user_id, consent_type, version, ip_address, user_agent)
-                     VALUES ($1, $2, $3, $4, $5)
-                     ON CONFLICT ON CONSTRAINT uq_user_consents DO NOTHING`,
-                    [userId, constant.CONSENT_TYPES.FACE_MATCH, constant.CONSENT_VERSION, request.ip || null,
-                        request.get("user-agent")?.slice(0, 512) || null],
-                );
                 await saveStep(client, userId, "identity", { status: STEP_STATUS.VERIFIED, provider: "dev_stub" });
             });
 
@@ -620,7 +592,7 @@ const onboardingModule = {
             }
 
             try {
-                await sendWorkEmailCode(user, work_email, created.code);
+                await mail.sendEmail({ to: work_email, template: "otp", data: { code: created.code, purpose: "work_email", name: user.full_name } });
             } catch (error) {
                 await otp.remove(created.otpId);
                 console.error("Work email code not sent:", error.message);
@@ -707,7 +679,7 @@ const onboardingModule = {
         }
     },
 
-    // "Submit": every step of the picked type must be done and the face-match consent given.
+    // "Submit": every step of the picked type must be done.
     // There is no admin review or waitlist: the user goes straight into the app (job seeker → build_profile,
     // recruiter → active) and the verification is locked
     async submitVerification(request, res) {
@@ -721,13 +693,6 @@ const onboardingModule = {
                 missingSteps = flowOf(user).filter((key) => !isDone(steps[key]));
                 if (missingSteps.length > 0) {
                     return "rest_verification_incomplete";
-                }
-                const consent = await client.query(
-                    "SELECT 1 FROM user_consents WHERE user_id = $1 AND consent_type = $2",
-                    [userId, constant.CONSENT_TYPES.FACE_MATCH],
-                );
-                if (consent.rows.length === 0) {
-                    return "rest_face_match_required";
                 }
                 // Into the app now; the documents are checked within VERIFICATION_REVIEW_DAYS (pending until then)
                 await client.query(

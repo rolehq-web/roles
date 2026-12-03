@@ -158,7 +158,7 @@ export function Account() {
           {cand && row('Resumes', 'Three saved. Choose which one recruiters see.', ROUTES.resumes, 'file')}
           {cand && row('Hide and block', 'Hidden: Supari Studios', ROUTES.blocks, 'eyeoff')}
           {row('Warnings and suspension', 'What each warning means and what comes next', ROUTES.warnings, 'flag')}
-          {row('Manage account', 'Delete your account', ROUTES.manage, 'user')}
+          {row('Manage account', 'Change email or phone, or delete your account', ROUTES.manage, 'user')}
           <div className="lbl" style={{ color: 'var(--on-ink-3)', margin: '20px 0 10px' }}>
             Support
           </div>

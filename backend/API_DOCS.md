@@ -33,14 +33,28 @@ Optional: body can be sent AES-encrypted as `text/plain` (KEY/IV from `.env`). P
 ## 1. Auth (no token)
 
 ### POST `/auth/send-otp`
+Sign-up SMS code ("Send code" next to Phone).
 ```json
 { "country_code": "+91", "mobile_number": "9876543210", "purpose": "signup" }
 ```
+- `purpose`: only `signup` (may be left out).
+- `country_code`: one of the codes in `config/countries.js` (same list as the frontend's picker). `+91` numbers:
+  10 digits starting 6–9. Other countries: 6–14 digits, at most 15 digits with the country code.
+
 Response `data`:
 ```json
 { "expires_in_seconds": 300, "resend_after_seconds": 60 }
 ```
-Dev mode: OTP is always `123456`.
+Dev mode: every code (SMS and email) is `123456` and nothing is sent.
+Limits per number / email: one code every 60 s (`data.retry_after_seconds`), 5 an hour. The 60 s count every code
+sent to that number / email, whatever it was for.
+
+### POST `/auth/send-email-otp`
+Sign-up email code ("Send code" next to Email). Refused when the email already has an account.
+```json
+{ "email": "rahul@gmail.com" }
+```
+Response `data`: `{ "expires_in_seconds": 300, "resend_after_seconds": 60 }`
 
 ### POST `/auth/signup`
 ```json
@@ -52,6 +66,7 @@ Dev mode: OTP is always `123456`.
   "country_code": "+91",
   "mobile_number": "9876543210",
   "otp": "123456",
+  "email_otp": "123456",
   "is_adult": true,
   "accept_terms": true,
   "accept_reference_check": true,
@@ -62,6 +77,8 @@ Dev mode: OTP is always `123456`.
 - `role`: `candidate` | `employer`
 - `password`: min 1 letter + 1 number
 - `accept_reference_check`: candidate only
+- `otp`: the SMS code, `email_otp`: the email code (both required). A wrong code → `code: 0`,
+  `data: { "field": "otp" }` or `{ "field": "email_otp" }`.
 - Optional device fields: `device_uid`, `device_type` (`web`|`android`|`ios`), `device_name`, `device_model`, `os_version`, `app_version`, `push_token`
 
 ### POST `/auth/login`
@@ -70,6 +87,19 @@ Dev mode: OTP is always `123456`.
 ```
 - Verification failed → `code: 0`, `data: { "verification_failed": true, "reason": "..." }`. Every other API (except
   `GET /onboarding/status`) then answers HTTP 403, `data: { "verification_failed": true }` → log out and say why.
+
+### POST `/auth/forgot-password`
+```json
+{ "email": "rahul@gmail.com" }
+```
+Emails a 6-digit reset code. The answer is the same whether or not an account uses the email.
+Response `data`: `{ "expires_in_seconds": 300, "resend_after_seconds": 60 }`
+
+### POST `/auth/reset-password`
+```json
+{ "email": "rahul@gmail.com", "otp": "123456", "password": "newPass123" }
+```
+Sets the new password, lifts the login lock and logs the user out on every device (log in again).
 
 ### Signup / Login response `data`
 ```json
@@ -84,6 +114,7 @@ Dev mode: OTP is always `123456`.
     "role": "candidate",
     "full_name": "Rahul Sharma",
     "email": "rahul@gmail.com",
+    "email_verified": true,
     "country_code": "+91",
     "mobile_number": "9876543210",
     "onboarding_step": "institution_verification",
@@ -129,7 +160,6 @@ Dev mode: OTP is always `123456`.
       ]
     }
   ],
-  "face_match_accepted": false,
   "can_submit": false,
   "founder": null,
   "verification_completed_at": null,
@@ -148,7 +178,7 @@ Dev mode: OTP is always `123456`.
 | POST `/onboarding/candidate-type` | candidate | `{ "candidate_type": "full_time" }` (`full_time`/`freelancer`/`intern`) | Status |
 | POST `/onboarding/company-type` | employer | `{ "company_type": "registered_company" }` (or `founder`) | Status |
 | POST `/onboarding/documents/:step` | both | multipart: `files`, + `doc_type` or `business_type` | Status |
-| POST `/onboarding/identity` | both | `{ "accept_face_match": true }` | Status |
+| POST `/onboarding/identity` | both | – (DigiLocker; no face match) | Status |
 | POST `/onboarding/client-attestation` | candidate (freelancer) | `{ "client_name": "...", "client_email": "..." }` | Status |
 | POST `/onboarding/domain` | employer (founder) | `{ "domain": "yourcompany.com" }` | Status |
 | POST `/onboarding/work-email/send-code` | employer | `{ "work_email": "a@yourcompany.com" }` | `{ "expires_in_seconds": 300, "resend_after_seconds": 60 }` |
@@ -170,7 +200,26 @@ Upload errors may return `data: { "file": "...", "allowed_types": [...] }`.
 
 ---
 
-## 3. Jobs
+## 3. Account (token required, both roles)
+
+Each change asks for the current password. Wrong passwords count towards the login lock (5 → 15 minutes).
+
+| Method & URL | Body | Response `data` |
+|---|---|---|
+| POST `/account/email/send-code` | `{ "email": "new@mail.com" }` | `{ "expires_in_seconds": 300, "resend_after_seconds": 60 }` |
+| POST `/account/email/verify` | `{ "email": "new@mail.com", "otp": "123456", "password": "..." }` | `{ "user": {...} }` |
+| POST `/account/phone/send-code` | `{ "country_code": "+91", "mobile_number": "9876543210" }` | `{ "expires_in_seconds": 300, "resend_after_seconds": 60 }` |
+| POST `/account/phone/verify` | `{ "country_code": "+91", "mobile_number": "...", "otp": "123456", "password": "..." }` | `{ "user": {...} }` |
+| DELETE `/account` | `{ "password": "..." }` | – |
+
+- The new email / number must not belong to another account (`rest_email_already_exists`,
+  `rest_user_mobile_already_exists`) or be the current one (`rest_email_same`, `rest_mobile_same`).
+- Delete: logs out every device, removes the verification documents (files erased), steps, profile card and job
+  applications, and closes the recruiter's jobs. The email and number can sign up again.
+
+---
+
+## 4. Jobs
 
 ### GET `/jobs/guest` (no token)
 Query (all optional, combined with AND): `page`, `limit` (max 50), `search` (title / company / location contains),
@@ -237,7 +286,7 @@ Success `data`:
 
 ---
 
-## 4. Profile card (candidate, token required)
+## 5. Profile card (candidate, token required)
 
 Shown after verification (`next_step: build_profile`). The card holds `full_name`, `headline`, `city`, `about`,
 `experience: [{ title, company, start, end, is_current }]` (dates `"YYYY-MM"` or `"YYYY"`),

@@ -6,10 +6,14 @@ import { JobDetailsModal } from '@/features/jobs/components/JobDetailsModal';
 import { VerifyStepModal } from '@/features/onboarding/components/VerifyStepModal';
 import { VerifyPendingModal } from '@/features/onboarding/components/VerifyPendingModal';
 import { APP_MODALS } from '@/features/app/modals';
+import { ChangeEmailModal, ChangePhoneModal, DeleteAccountModal } from '@/features/account/components/AccountModals';
 
 export const MODALS: ModalRegistry = {
   job: ({ arg }: ModalProps) => <JobDetailsModal jobKey={String(arg)} />,
   verify: ({ arg }: ModalProps) => <VerifyStepModal k={arg as StepKey} />,
   verifypending: VerifyPendingModal,
   ...APP_MODALS,
+  delete: DeleteAccountModal,
+  changeemail: ChangeEmailModal,
+  changephone: ChangePhoneModal,
 };

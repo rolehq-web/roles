@@ -1,5 +1,5 @@
 'use client';
-/* Pop-ups that change something: notes, referrals, chat outcome, delete, send warning, daily Credit limit. */
+/* Pop-ups that change something: notes, referrals, chat outcome, send warning, daily Credit limit. */
 import { useState } from 'react';
 import { useRole } from '@/store/session-store';
 import { closeModal, openModal, toast } from '@/store/ui-store';
@@ -150,36 +150,6 @@ export function GiveRefModal({ arg }: ModalProps) {
           Give referral
         </button>
         <Cancel />
-      </div>
-    </>
-  );
-}
-
-export function DeleteAccountModal() {
-  const role = useRole();
-  return (
-    <>
-      <h2>
-        Delete your <em>account</em>?
-      </h2>
-      <div className="ss">This cannot be undone.</div>
-      <div className="lbl">You will lose</div>
-      <p>Your profile, your chats, your Credits{role === 'candidate' ? '' : ' and your badge'}.</p>
-      <div className="lbl">Want the other side?</div>
-      <p>The live app has no switch between recruiter and job seeker. Delete this account and open a new one.</p>
-      <div className="warn mt12">Deleting does not end a suspension.</div>
-      <div className="row mt20">
-        <button
-          className="btn grow"
-          style={{ background: 'var(--red)', color: '#fff' }}
-          onClick={() => {
-            closeModal();
-            toast('Deleting is simulated in this mockup.');
-          }}
-        >
-          Delete my account
-        </button>
-        <Cancel label="Keep it" />
       </div>
     </>
   );
