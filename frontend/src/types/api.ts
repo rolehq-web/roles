@@ -108,6 +108,8 @@ export interface AuthData {
 export interface OtpData {
   expires_in_seconds: number;
   resend_after_seconds: number;
+  /** Testing only: the fixed code, when nothing is really sent. */
+  demo_code?: string;
 }
 
 export interface ApiJob {

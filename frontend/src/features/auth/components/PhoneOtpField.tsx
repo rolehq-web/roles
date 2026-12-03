@@ -6,6 +6,7 @@ import type { ApiResponse, OtpData } from '@/types/api';
 import { authService } from '@/services/auth.service';
 import { errMsg } from '@/services/api-client';
 import { toast } from '@/store/ui-store';
+import { DemoCode } from './DemoCode';
 
 export interface PhoneOtpValue {
   /** Country code, e.g. "+91". */
@@ -53,6 +54,7 @@ export function PhoneOtpField({
   const [sending, setSending] = useState(false);
   const [wait, setWait] = useResendWait();
   const [err, setErr] = useState('');
+  const [demoCode, setDemoCode] = useState<string>();
   const { cc, iso, mobile, otp, sentTo } = value;
   const rule = mobileRule(cc);
   const sent = !!sentTo && sentTo === cc + mobile;
@@ -72,6 +74,8 @@ export function PhoneOtpField({
     }
     setWait(j.data?.resend_after_seconds || 60);
     onChange({ ...value, sentTo: cc + mobile, otp: '' });
+    setDemoCode(j.data?.demo_code);
+    if (j.data?.demo_code) return toast('Testing mode.', 'Use code ' + j.data.demo_code + '.');
     toast('Code sent by SMS.', 'It is valid for ' + Math.round((j.data?.expires_in_seconds || 300) / 60) + ' minutes.');
   };
 
@@ -110,11 +114,12 @@ export function PhoneOtpField({
             {err}
           </p>
         )}
-        {sent && !err && (
+        {sent && !err && !demoCode && (
           <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
             Code sent to {cc} {spaced(cc, mobile)}.
           </p>
         )}
+        {sent && !err && <DemoCode code={demoCode} />}
       </div>
       <div className="fld">
         <label htmlFor="suOtp">SMS code</label>

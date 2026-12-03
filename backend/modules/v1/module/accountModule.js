@@ -9,7 +9,7 @@ import middleware from "../../../middleware/middleware.js";
 import { userResponse, checkPassword, logoutEverywhere } from "./authModule.js";
 import { clearJobListCache } from "./jobModule.js";
 
-const { OTP_PURPOSE, OTP_EXPIRY_MINUTES, OTP_RESEND_SECONDS, DB_ERROR, DOCUMENT_DIR } = constant;
+const { OTP_PURPOSE, OTP_EXPIRY_MINUTES, DB_ERROR, DOCUMENT_DIR } = constant;
 
 const USER_COLUMNS = `id, role, full_name, email, email_verified_at, country_code, mobile_number, onboarding_step,
     candidate_type, company_type, created_at`;
@@ -87,10 +87,7 @@ const accountModule = {
                 console.error("Email change code not sent:", error.message);
                 return middleware.sendError(res, "rest_mail_failed");
             }
-            return middleware.sendSuccess(res, "rest_email_change_otp_sent", {
-                expires_in_seconds: OTP_EXPIRY_MINUTES * 60,
-                resend_after_seconds: OTP_RESEND_SECONDS,
-            });
+            return middleware.sendSuccess(res, "rest_email_change_otp_sent", otp.sentData(created));
         } catch (error) {
             return middleware.sendServerError(res, "accountModule.sendEmailCode", error);
         }
@@ -153,10 +150,7 @@ const accountModule = {
                 console.error("Phone change SMS not sent:", error.message);
                 return middleware.sendError(res, "rest_sms_failed");
             }
-            return middleware.sendSuccess(res, "rest_keywords_otp_sent", {
-                expires_in_seconds: OTP_EXPIRY_MINUTES * 60,
-                resend_after_seconds: OTP_RESEND_SECONDS,
-            });
+            return middleware.sendSuccess(res, "rest_keywords_otp_sent", otp.sentData(created));
         } catch (error) {
             return middleware.sendServerError(res, "accountModule.sendPhoneCode", error);
         }

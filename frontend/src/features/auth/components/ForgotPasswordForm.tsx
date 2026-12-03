@@ -12,6 +12,7 @@ import { errMsg } from '@/services/api-client';
 import { emailError } from '@/features/onboarding/lib/validators';
 import { usePageRole } from '../hooks';
 import { cleanEmail } from './EmailOtpField';
+import { DemoCode } from './DemoCode';
 import { useResendWait } from './PhoneOtpField';
 
 /**
@@ -27,6 +28,7 @@ export function ForgotPasswordForm({ roleParam }: { roleParam: Role | null }) {
   const [pw, setPw] = useState({ a: '', b: '' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [demoCode, setDemoCode] = useState<string>();
   const [wait, setWait] = useResendWait();
 
   const send = async (e?: FormEvent) => {
@@ -44,6 +46,8 @@ export function ForgotPasswordForm({ roleParam }: { roleParam: Role | null }) {
     setWait(j.data?.resend_after_seconds || 60);
     setSentTo(cleanEmail(email));
     setCode('');
+    setDemoCode(j.data?.demo_code);
+    if (j.data?.demo_code) return toast('Testing mode.', 'Use code ' + j.data.demo_code + '.');
     toast(j.message, 'Check your inbox (and spam).');
   };
 
@@ -86,6 +90,7 @@ export function ForgotPasswordForm({ roleParam }: { roleParam: Role | null }) {
           ) : (
             <>
               <Field label="Code from the email" placeholder="6 digit code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+              <DemoCode code={demoCode} />
               <Field label="New password" type="password" autoComplete="new-password" placeholder="Choose a new password" value={pw.a} onChange={(e) => setPw((p) => ({ ...p, a: e.target.value }))} hint="At least 8 characters, with a letter and a number." />
               <Field label="Repeat new password" type="password" autoComplete="new-password" placeholder="Type it again" value={pw.b} onChange={(e) => setPw((p) => ({ ...p, b: e.target.value }))} />
               <div className="row" style={{ gap: 16 }}>

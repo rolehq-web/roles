@@ -599,10 +599,7 @@ const onboardingModule = {
                 return middleware.sendError(res, "rest_mail_failed");
             }
 
-            return middleware.sendSuccess(res, "rest_email_code_sent", {
-                expires_in_seconds: constant.OTP_EXPIRY_MINUTES * 60,
-                resend_after_seconds: constant.OTP_RESEND_SECONDS,
-            });
+            return middleware.sendSuccess(res, "rest_email_code_sent", otp.sentData(created));
         } catch (error) {
             return middleware.sendServerError(res, "onboardingModule.sendWorkEmailCode", error);
         }

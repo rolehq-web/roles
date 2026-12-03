@@ -7,14 +7,11 @@ import otp from "../../../config/otp.js";
 import mail from "../../../config/mail.js";
 import { loadResumePoint } from "./onboardingModule.js";
 
-const { OTP_PURPOSE, OTP_EXPIRY_MINUTES, OTP_RESEND_SECONDS, CONSENT_TYPES, DB_ERROR } = constant;
+const { OTP_PURPOSE, OTP_EXPIRY_MINUTES, CONSENT_TYPES, DB_ERROR } = constant;
 
 // Compared against when the email has no account, so a wrong email takes as long as a wrong password
 // and the response time doesn't tell an attacker which emails are registered
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync("no-such-account", constant.BCRYPT_ROUNDS);
-
-// What a "code sent" answer tells the app
-const codeSentData = () => ({ expires_in_seconds: OTP_EXPIRY_MINUTES * 60, resend_after_seconds: OTP_RESEND_SECONDS });
 
 // The user fields the app receives (never password_hash or the login-protection columns)
 export const userResponse = (user) => ({
@@ -112,7 +109,7 @@ const authModule = {
                 return middleware.sendError(res, "rest_sms_failed");
             }
 
-            return middleware.sendSuccess(res, "rest_keywords_otp_sent", codeSentData());
+            return middleware.sendSuccess(res, "rest_keywords_otp_sent", otp.sentData(created));
         } catch (error) {
             return middleware.sendServerError(res, "authModule.sendOtp", error);
         }
@@ -141,7 +138,7 @@ const authModule = {
                 return middleware.sendError(res, "rest_mail_failed");
             }
 
-            return middleware.sendSuccess(res, "rest_signup_email_code_sent", codeSentData());
+            return middleware.sendSuccess(res, "rest_signup_email_code_sent", otp.sentData(created));
         } catch (error) {
             return middleware.sendServerError(res, "authModule.sendEmailOtp", error);
         }
@@ -329,7 +326,7 @@ const authModule = {
                     });
             }
 
-            return middleware.sendSuccess(res, "rest_reset_code_sent", codeSentData());
+            return middleware.sendSuccess(res, "rest_reset_code_sent", otp.sentData(created));
         } catch (error) {
             return middleware.sendServerError(res, "authModule.forgotPassword", error);
         }

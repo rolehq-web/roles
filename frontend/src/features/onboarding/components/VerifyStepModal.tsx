@@ -9,6 +9,7 @@ import type { ApiResponse, OnboardingStatus } from '@/types/api';
 import { sleep } from '@/lib/utils';
 import { DOC_STEP, IDENTITY_KEYS, type StepKey } from '../lib/flow';
 import { aadhaarError, emailError, fileError, formatAadhaar, FREE_MAIL, nameError } from '../lib/validators';
+import { DemoCode } from '@/features/auth/components/DemoCode';
 import { checkDocuments, rememberDocuments } from '../lib/document-check';
 
 const IMG_PDF = ['pdf', 'jpg', 'jpeg', 'png'];
@@ -57,6 +58,7 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
   const [v, setV] = useState<Record<string, string>>({ docType: 'ID card', biz: 'Pvt Ltd' });
   const [step, setStep] = useState(0); // work email: 0 = email, 1 = code
   const [workEmail, setWorkEmail] = useState('');
+  const [demoCode, setDemoCode] = useState<string>();
   const f1 = useRef<HTMLInputElement>(null);
   const f2 = useRef<HTMLInputElement>(null);
 
@@ -147,6 +149,7 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
         if (j.code !== 1) return fail(errMsg(j));
         setBusy('');
         setWorkEmail(e.toLowerCase());
+        setDemoCode(j.data?.demo_code);
         setV((x) => ({ ...x, code: '' }));
         setStep(1);
         return;
@@ -213,6 +216,7 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
           }
         />
         <Field label="6 digit code" placeholder="000000" inputMode="numeric" maxLength={6} autoComplete="one-time-code" value={val('code')} onChange={(e) => setV((x) => ({ ...x, code: e.target.value.replace(/\D/g, '') }))} />
+        <DemoCode code={demoCode} />
         {actions('Confirm email')}
         <p className="mt12">
           <button

@@ -5,6 +5,7 @@ import { authService } from '@/services/auth.service';
 import { errMsg } from '@/services/api-client';
 import { toast } from '@/store/ui-store';
 import { emailError } from '@/features/onboarding/lib/validators';
+import { DemoCode } from './DemoCode';
 import { useResendWait } from './PhoneOtpField';
 
 export interface EmailOtpValue {
@@ -41,6 +42,7 @@ export function EmailOtpField({
   const [sending, setSending] = useState(false);
   const [wait, setWait] = useResendWait();
   const [err, setErr] = useState('');
+  const [demoCode, setDemoCode] = useState<string>();
   const sent = !!value.sentTo && value.sentTo === cleanEmail(value.email);
 
   const sendCode = async () => {
@@ -58,6 +60,8 @@ export function EmailOtpField({
     }
     setWait(j.data?.resend_after_seconds || 60);
     onChange({ ...value, sentTo: email, otp: '' });
+    setDemoCode(j.data?.demo_code);
+    if (j.data?.demo_code) return toast('Testing mode.', 'Use code ' + j.data.demo_code + '.');
     toast('Code sent by email.', 'Check your inbox (and spam). It is valid for ' + Math.round((j.data?.expires_in_seconds || 300) / 60) + ' minutes.');
   };
 
@@ -88,11 +92,12 @@ export function EmailOtpField({
             {err}
           </p>
         )}
-        {sent && !err && (
+        {sent && !err && !demoCode && (
           <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
             Code sent to {value.sentTo}.
           </p>
         )}
+        {sent && !err && <DemoCode code={demoCode} />}
         {hint && !err && !sent && (
           <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
             {hint}

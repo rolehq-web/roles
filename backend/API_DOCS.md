@@ -45,7 +45,7 @@ Response `data`:
 ```json
 { "expires_in_seconds": 300, "resend_after_seconds": 60 }
 ```
-Dev mode: every code (SMS and email) is `123456` and nothing is sent.
+Dev mode: every code (SMS and email) is `123456` and nothing is sent. The answer then has `data.demo_code` (the app shows it to testers); it is never sent in production or for a code that is really emailed.
 Limits per number / email: one code every 60 s (`data.retry_after_seconds`), 5 an hour. The 60 s count every code
 sent to that number / email, whatever it was for.
 
