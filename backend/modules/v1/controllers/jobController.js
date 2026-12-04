@@ -6,6 +6,10 @@ const jobController = {
         return jobModule.listJobs({ ...request.body }, res);
     },
 
+    async listFacets(request, res) {
+        return jobModule.listFacets({}, res);
+    },
+
     async getJob(request, res) {
         return jobModule.getJob({ id: request.params.id }, res);
     },
@@ -13,6 +17,10 @@ const jobController = {
     // Logged-in APIs: the whole request (the module needs request.loginUser, request.params)
     async applyJob(request, res) {
         return jobModule.applyJob(request, res);
+    },
+
+    async listMyJobs(request, res) {
+        return jobModule.listMyJobs(request, res);
     },
 
     async createJob(request, res) {

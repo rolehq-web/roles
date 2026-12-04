@@ -43,7 +43,7 @@ const en = {
 	rest_user_email_not_found: "This email is not registered",
 	rest_keywords_otp_sent: "OTP sent successfully",
 	rest_otp_wait_before_resend: "Please wait before requesting a new OTP",
-	rest_otp_limit_reached: "Too many codes were requested for this number. Please try again in an hour",
+	rest_otp_limit_reached: "Too many codes were requested. Please try again in an hour",
 	rest_sms_failed: "We couldn't send the SMS right now. Please try again in a few minutes",
 	rest_too_many_requests: "Too many attempts. Please wait a few minutes and try again",
 	rest_invalid_otp: "Invalid OTP",
@@ -57,12 +57,11 @@ const en = {
 	rest_onboarding_saved: "Saved",
 	rest_identity_verified: "Identity verified",
 	rest_identity_unavailable: "Identity verification is not available yet. Please try again later",
-	rest_verification_submitted: "Verification complete. Welcome to rôle.",
+	rest_verification_submitted: "Submitted. You can use rôle. while we check your documents (up to 7 days)",
 	rest_verification_incomplete: "Please finish every step before you submit",
 	rest_verification_locked: "Your verification is complete and can no longer be changed",
 	rest_step_locked: "Please finish the previous step first",
 	rest_step_not_available: "This step is not available for your account right now",
-	rest_face_match_required: "Please agree to the live face match first",
 	rest_client_email_own: "Enter your client's email, not your own",
 	rest_file_required: "Please choose a file to upload",
 	rest_doc_type_required: "Please choose the document type",
@@ -88,10 +87,70 @@ const en = {
 
 	// Jobs
 	rest_verification_required: "Please complete your verification first",
+	rest_verification_failed: "We could not verify your documents, so your account can no longer use rôle.",
 	rest_job_applied: "Application sent",
 	rest_already_applied: "You have already applied for this job",
 	rest_job_posted: "Job posted",
 	rest_job_limit_reached: "You have reached the job listing limit of your stage. Complete the next stage to post more",
+
+	// Profile card
+	rest_profile_saved: "Profile saved",
+	rest_profile_build_not_allowed: "Your profile can be built from your documents only right after verification",
+	rest_profile_no_readable_documents: "We couldn't read the text in your resume (scanned PDFs can't be read). Please fill in your card yourself",
+	rest_profile_no_resume_found: "We couldn't find a resume in your documents. Please fill in your card yourself",
+	rest_profile_build_failed: "We couldn't build your card right now. Please try again, or fill it in yourself",
+	rest_profile_not_allowed: "Please complete your verification before you set up your profile",
+	rest_profile_file_uploaded: "File uploaded",
+	rest_profile_file_not_found: "File not found",
+
+	// Resumes and Settings
+	rest_resume_uploaded: "Resume uploaded. It is now your default",
+	rest_resume_default_set: "Default resume changed",
+	rest_resume_deleted: "Resume deleted",
+	rest_resume_not_found: "Resume not found",
+	rest_resume_limit: "You can keep up to 10 resumes. Delete one to upload another",
+	rest_resume_duplicate: "You have already saved this file",
+	rest_resume_upload_unavailable: "Uploading resumes is not set up yet. Please try again later",
+	rest_resume_upload_invalid: "We couldn't confirm this upload. Please upload the file again",
+	rest_ghost_mode_on: "Ghost mode is on",
+	rest_ghost_mode_off: "Ghost mode is off",
+
+	// Matching (Discover, requests, matches)
+	rest_match_job_not_found: "This job is no longer open",
+	rest_match_candidate_not_found: "This profile is no longer available",
+	rest_match_profile_required: "Publish your profile card before you send a request",
+	rest_request_sent: "Request sent",
+	rest_request_already_sent: "You have already sent a request for this job",
+	rest_request_declined_before: "This request was declined before",
+	rest_match_exists: "You have already matched for this job",
+	rest_matched: "It's a match",
+	rest_request_not_found: "Request not found",
+	rest_request_expired: "This request has expired",
+	rest_request_declined: "Request declined",
+	rest_swipe_passed: "Passed",
+	rest_pass_undone: "Restored to your deck",
+	rest_match_not_found: "Not found",
+	rest_match_no_resume: "This job seeker has no resume yet",
+
+	// Chat
+	rest_chat_not_found: "Chat not found",
+	rest_chat_closed: "This chat is closed",
+	rest_chat_sent: "Sent",
+	rest_chat_resume_candidates: "Only job seekers can share a resume",
+
+	// Reports
+	rest_report_saved: "Thanks. Our team reviews every report",
+	rest_report_target_not_found: "This account was not found",
+	rest_report_self: "You can't report yourself",
+
+	// Sign-up email code, password reset, account (change email / phone, delete)
+	rest_signup_email_code_sent: "Code sent to your email",
+	rest_reset_code_sent: "If an account uses this email, we have sent a code to it",
+	rest_password_reset: "Your password has been reset. Please log in with your new password",
+	rest_email_same: "This is already your email",
+	rest_mobile_same: "This is already your mobile number",
+	rest_mobile_updated_successfully: "Mobile number updated successfully",
+	rest_account_deleted: "Your account has been deleted",
 };
 
 export default en;

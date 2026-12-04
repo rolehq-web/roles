@@ -1,6 +1,6 @@
 import Joi from "joi";
 import constant from "../../../config/constant.js";
-import { email, fullName, mustAccept, otp } from "./commonValidation.js";
+import { email, fullName, otp } from "./commonValidation.js";
 
 // Upload for one step (multipart, files in "files").
 // doc_type: institution only (ID card / bonafide letter / graduation certificate).
@@ -20,10 +20,8 @@ const companyTypeSchema = Joi.object({
   company_type: Joi.string().valid(...constant.COMPANY_TYPES).required(),
 });
 
-// "Identity match / verification" (DigiLocker + face scan). The face-match checkbox must be ticked first
-const identitySchema = Joi.object({
-  accept_face_match: mustAccept,
-});
+// "Identity verification" (DigiLocker). Nothing to send yet: DigiLocker returns the verified details itself
+const identitySchema = Joi.object({});
 
 // Freelancer "Client attestation": the client's name and email
 const clientAttestationSchema = Joi.object({

@@ -30,6 +30,12 @@ const sendApiResponse = (res, httpStatus, code, msgKey, data = null) => {
     return res.status(httpStatus).json(body);
 };
 
+// A language key in the request's language, for a message inside data (e.g. why a background job failed)
+const translate = (res, msgKey) => {
+    local.setLocale(res.locals.language || constant.DEFAULT_LANGUAGE);
+    return t(msgKey);
+};
+
 // code 1
 const sendSuccess = (res, msgKey, data = null) => {
     return sendApiResponse(res, Codes.SUCCESS, Codes.RESPONSE_SUCCESS, msgKey, data);
@@ -104,7 +110,7 @@ const tokenMiddleware = async (req, res, next) => {
 
     try {
         const result = await db.query(
-            `SELECT u.id, u.role, u.is_active, d.id AS device_id
+            `SELECT u.id, u.role, u.is_active, u.verification_status, d.id AS device_id
              FROM user_devices d
              JOIN users u ON u.id = d.user_id AND u.is_deleted = 0
              WHERE d.token_hash = $1 AND d.user_id = $2 AND d.is_active = 1 AND d.is_deleted = 0`,
@@ -116,6 +122,11 @@ const tokenMiddleware = async (req, res, next) => {
         }
         if (user.is_active !== 1) {
             return sendApiResponse(res, Codes.UNAUTHORIZED, Codes.INVALID_TOKEN, "rest_account_inactive");
+        }
+        // The documents failed the check after Submit: only the routes that tell the app why stay open
+        if (user.verification_status === constant.VERIFICATION_STATUS.FAILED
+            && !constant.FAILED_VERIFICATION_ALLOWED_ROUTES.includes(req.path)) {
+            return sendApiResponse(res, Codes.FORBIDDEN, Codes.RESPONSE_ERROR, "rest_verification_failed", { verification_failed: true });
         }
         req.loginUser = { id: user.id, role: user.role, device_id: user.device_id };
     } catch (error) {
@@ -164,6 +175,7 @@ const rateLimiter = (maxRequests, windowMinutes) => rateLimit({
 
 export default {
     sendApiResponse,
+    translate,
     sendSuccess,
     sendError,
     sendServerError,

@@ -5,9 +5,9 @@ Node.js + Express 5 + PostgreSQL REST API, written as ES modules (`"type": "modu
 
 Design mockup (the source of truth for screens and fields): https://classy-cranachan-4ca2b3.netlify.app/
 
-Built so far: sign-up (`/auth/send-otp`, `/auth/signup`), login (`/auth/login`), the verification flows of job seekers and recruiters (`/onboarding/*`) and jobs (`/jobs/*`: guest listing, apply, post a job). Logout and the rest of the app (profile, discover, chat, managing jobs and applicants…) come later.
+Built so far: sign-up with an SMS code and an email code (`/auth/send-otp`, `/auth/send-email-otp`, `/auth/signup`), login (`/auth/login`), forgot / reset password (`/auth/forgot-password`, `/auth/reset-password`), the account (`/account/*`: change email, change phone, delete account), the verification flows of job seekers and recruiters (`/onboarding/*`), jobs (`/jobs/*`: guest listing, apply, post a job) and the job seeker's profile card (`/profile/*`, built from their resume by text-extraction libraries in the background). Logout and the rest of the app (discover, chat, managing jobs and applicants…) come later.
 
-**There is no admin review and no waitlist:** when a user presses Submit with every step done, they go straight into the app.
+**No waitlist, but a check after Submit:** when a user presses Submit with every step done, they go straight into the app while their documents are checked within `constant.VERIFICATION_REVIEW_DAYS` (7) days (`users.verification_status = pending`, `verification_due_at`; the app shows a banner). The decision is made with `npm run verification:review -- <user id> verified | failed "reason"` (`scripts/reviewVerification.js`) until an admin panel exists. **verified** → the submitted steps become `verified` and profile entries that come from the documents show the Verified badge. **failed** → the user is logged out everywhere, login answers `rest_verification_failed` with the reason, and every API except `GET /onboarding/status` (`constant.FAILED_VERIFICATION_ALLOWED_ROUTES`) answers 403 `rest_verification_failed` with `data.verification_failed`.
 
 ## Commands
 
@@ -15,6 +15,9 @@ Built so far: sign-up (`/auth/send-otp`, `/auth/signup`), login (`/auth/login`),
 npm install
 npm run dev      # nodemon server.js (port 5020 by default)
 npm start        # node server.js
+npm run verification:review -- pending                      # who is waiting for the check
+npm run verification:review -- <user id> verified           # or: failed "reason shown at login"
+npm run mail:test -- preview | verify | send you@example.com  # try the emails (see "Emails")
 ```
 
 There are no tests or linter yet. The server stops at startup if it can't reach the database.
@@ -26,13 +29,17 @@ backend/
 ├── server.js                    Creates the Express app, runs the middleware in order, mounts routes, handles errors
 ├── config/
 │   ├── constant.js              App settings: ROLES, BYPASS_ROUTES, languages, auth / OTP / upload limits, page sizes
+│   ├── countries.js             Countries whose phone numbers can sign up (same list as frontend/src/constants/countries.ts)
 │   ├── db.js                    PostgreSQL connection pool (the `pg` package)
 │   ├── dbHelper.js              insertQuery, updateQuery
 │   ├── common.js                Shared helpers: email / mobile checkers, OTP, JWT, mail, uploaded files
-│   ├── mail.js                  createOtpMailTemplate (OTP email HTML), escapeHtml
+│   ├── mail.js                  sendEmail / sendEmailLater: every email (nodemailer + one branded layout)
+│   ├── mailTemplates.js         What each email says (otp, password_changed, email_changed, account_deleted, message)
 │   ├── multer.js                Image upload to uploads/
 │   ├── documentUpload.js        Verification document upload (in memory, per-step limits)
 │   ├── otp.js                   One-time codes (SMS + email): create with limits, check, mark used
+│   ├── profileExtractor.js      Resume text (unpdf, mammoth, word-extractor, tesseract.js OCR) → profile card fields, cleanProfile
+│   ├── profileBuilder.js        startProfileBuild: background build of the card (one at a time, never twice for the same documents)
 │   ├── cron.js                  Scheduled jobs (none yet; OTP cleanup comes after deployment)
 │   └── status_codes.js          HTTP statuses and the response `code` values
 ├── middleware/middleware.js     Response senders and request middleware (see below)
@@ -120,10 +127,11 @@ All of them take effect on the next request.
 | `hashOtp(otp)` / `otpMatches(otp, savedHash)` | Keyed hash (`OTP_SECRET`) for saving a code; constant-time comparison for checking it |
 | `hashTarget(text)` / `hashPhone(country_code, mobile_number)` | Keyed hash of where a code goes (email / mobile number): what `otp_codes.target_hash` holds, so unverified numbers and emails are never stored |
 | `encryptFile(buffer)` / `decryptFile(buffer)` | AES-256-GCM with `FILE_ENCRYPTION_KEY`, for private documents on disk |
+| `fileTypeOf(file)` / `cleanFileName(name)` | The real type of an uploaded file from its first bytes (`constant.FILE_SIGNATURES`; `null` when the name and the bytes disagree); the uploaded name made safe to show back |
+| `saveEncryptedFile(userId, buffer)` / `copyEncryptedFile(userId, storedName)` / `readEncryptedFile(storedName)` / `removeFiles(storedNames)` | Private files under `DOCUMENT_DIR/<user id>/<random>.bin` (verification documents and resumes). A missing file is fine for `removeFiles` |
 | `saveDeviceLogin(userId, device, client?)` | Logs the user in on one device and returns `{ token, device_uid }`. `device` = the `deviceFields` plus `ip` and `user_agent`. Same `device_uid` again → that device's row gets the new token (the old one stops working). Pass the transaction's `client` inside a transaction |
 | `hashToken(token)` | SHA-256 of a login token (what `user_devices.token_hash` holds) |
 | `sendSms(phone, message)` | Not sent outside production. **In production it throws until an SMS provider is connected** (TODO in `common.js`) |
-| `sendMail({ to, subject, html })` | Sends an email over SMTP (`SMTP_*` in `.env`) |
 | `imageUrl(file)` | Full link for a file in `uploads/` (`null` when empty) |
 | `deleteUpload(filename)` | Deletes a file from `uploads/`. A missing file is not an error |
 
@@ -135,9 +143,25 @@ await common.checkunique("users", { email }, userId);                // free, ig
 
 `checkunique` ignores deleted rows (`is_deleted = 1`), so the table needs `id` and `is_deleted` columns, which every main table has.
 
-`config/otp.js`: `otp.create({ target_hash, purpose, user_id?, ip })` → `{ code, otpId }` or `{ errorKey, data }` (one code per 60 s, 5 an hour per target), `otp.check({ target_hash, purpose, code, user_id? })` → `{ otpId }` or `{ errorKey }` (5 guesses, expiry, newest code only), `otp.markUsed(otpId, client)` inside the save's transaction, `otp.remove(otpId)` when sending failed. Use it for every new code (login with OTP, password reset…).
+`config/otp.js`: `otp.create({ target_hash, purpose, user_id?, ip })` → `{ code, otpId }` or `{ errorKey, data }` (one code per 60 s, 5 an hour per target), `otp.check({ target_hash, purpose, code, user_id? })` → `{ otpId }` or `{ errorKey }` (5 guesses, expiry, newest code only), `otp.markUsed(otpId, client)` inside the save's transaction, `otp.remove(otpId)` when sending failed. Use it for every new code. Purposes (`constant.OTP_PURPOSE`): `signup` (sign-up SMS), `signup_email` (sign-up email), `work_email`, `forgot_password`, `email_change`, `phone_change`. The 60 s wait counts every code sent to the same number / email, whatever its purpose.
 
-`config/mail.js`: `createOtpMailTemplate({ userName, otp, otpType })` (`otpType`: `signup`, `login`, `forgot_password`, `email_change`, `work_email`) and `escapeHtml(text)` for user text inside email HTML.
+`authModule.js` also exports `checkPassword(userId, password)` (for logged-in APIs that ask for the password again; wrong guesses count towards the login lock), `logoutEverywhere(userId, client?)` and `userResponse(user)`.
+
+## Emails (`config/mail.js`, `config/mailTemplates.js`)
+
+**Every email goes through one function**, never `nodemailer` directly:
+
+```js
+import mail from "../../../config/mail.js";
+await mail.sendEmail({ to: email, template: "otp", data: { code, purpose: "signup", name } }); // throws if SMTP fails → rest_mail_failed
+mail.sendEmailLater({ to: email, template: "password_changed", data: { name } });             // background, errors only logged
+```
+
+- `config/mailTemplates.js` holds what each email says. A template gets `data` and returns `{ subject, preheader, title, greeting, paragraphs, code, codeNote, button: { label, url }, note }`; `config/mail.js` draws every one with the same branded layout (HTML + plain-text copy, all text escaped, `**bold**` allowed, only http(s) button links). **A new email = a new entry in `mailTemplates.js`**; a one-off can use the `message` template.
+- Templates now: `otp` (`purpose`: `signup`, `forgot_password`, `email_change`, `work_email`), `password_changed` (after a reset), `email_changed` (to the old address, new one masked), `account_deleted`, `message`.
+- Sent in production, or with `MAIL_ENABLED=true` in `.env` (local testing; email codes are then random instead of `123456`). Otherwise only logged. SMTP: `SMTP_HOST`, `SMTP_PORT` (465 = TLS, 587 = STARTTLS), `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `APP_NAME`.
+- `npm run mail:test -- preview` (HTML files in `storage/mail-previews/`), `-- verify` (SMTP login only), `-- send you@example.com [template]` (real samples).
+- Emails are in English for now (the request language isn't used yet).
 
 `config/multer.js`: `upload.single("field_name")` in a route saves a JPG / PNG (max 2 MB) to the **public** `uploads/` folder (profile photos only). The saved name is `req.file.filename`. Store that name in the database and send `common.imageUrl(name)` to the client.
 
@@ -181,14 +205,15 @@ All tables are in `database/schema.sql`: run it once on an empty database (`psql
 | --- | --- |
 | `users` | Every account. `role` = `candidate` / `employer`. Unique `email` (always lowercase, index `uq_users_email`) and unique `country_code + mobile_number` (`uq_users_mobile`), among rows that are not deleted. `password_hash` is bcrypt. `is_active = 0` blocks the account |
 | `user_devices` | One row per device / browser the user is logged in on (several at once). `device_uid`, `device_type` (`web` / `android` / `ios`), device details, `push_token`, `token_hash` (SHA-256 of the current login token; `NULL` = logged out), IP, user agent, `last_login_at` |
-| `otp_codes` | One-time codes (`purpose`: `signup` SMS, `work_email` email), a table of their own. **No mobile number or email is stored here**, only `target_hash` (keyed hash of it), `user_id` (when asked for while logged in), a keyed hash of the code, `attempts`, `expires_at`, `used_at`. Only the newest code for a number is accepted. Old rows will be deleted by a cron job added after deployment |
-| `user_consents` | What each user agreed to (`age_18_plus`, `terms_privacy`, `reference_check` at sign-up; `face_match` at the identity step), with `version`, IP, user agent and `created_at` (when accepted) |
-| `verification_steps` | One row per verification step a user did: `step_key`, `status` (`submitted` / `verified` / `rejected`), `doc_type` (institution), `business_type` (company registration), `client_name` / `client_email` (client attestation), `domain`, `work_email` (unique across accounts), `provider` (identity), Doing a step again updates its row. `verified` / `rejected` are set by automatic checks (identity provider, domain, work email), never by an admin |
-| `jobs` | Job listings posted by recruiters (`employer_id`): `title`, `company_name`, `location`, `job_type`, `work_mode`, `salary_min` / `salary_max` (₹ per year, optional), `description`. `is_active = 0` = closed (not listed, no applications) |
+| `otp_codes` | One-time codes (`purpose`: `signup` / `phone_change` SMS; `signup_email` / `work_email` / `forgot_password` / `email_change` email), a table of their own. **No mobile number or email is stored here**, only `target_hash` (keyed hash of it), `user_id` (when asked for while logged in), a keyed hash of the code, `attempts`, `expires_at`, `used_at`. Only the newest code for a number is accepted. Old rows will be deleted by a cron job added after deployment |
+| `user_consents` | What each user agreed to (`age_18_plus`, `terms_privacy`, `reference_check` at sign-up; `face_match` only on rows saved before the face match was dropped), with `version`, IP, user agent and `created_at` (when accepted) |
+| `verification_steps` | One row per verification step a user did: `step_key`, `status` (`submitted` / `verified` / `rejected`), `doc_type` (institution), `business_type` (company registration), `client_name` / `client_email` (client attestation), `domain`, `work_email` (unique across accounts), `provider` (identity), Doing a step again updates its row. `verified` / `rejected` are set by automatic checks (identity provider, domain, work email), and all submitted steps become `verified` when the document check after Submit passes (`scripts/reviewVerification.js`) |
+| `jobs` | Job listings posted by recruiters (`employer_id`): `title`, `company_name`, `location`, `job_type`, `work_mode`, `salary_min` / `salary_max` (₹ per year, optional), `experience_min` / `experience_max` (years, optional; imported jobs filled from "Experience: 2-5 Yrs"), `description`. `is_active = 0` = closed (not listed, no applications). Trigram (`pg_trgm`) GIN indexes on `title`, `company_name`, `location` for the "contains" search |
 | `job_applications` | A job seeker (`candidate_id`) applied for a job: `status` (`applied` / `shortlisted` / `rejected` / `hired`; only `applied` used so far). One per job per job seeker (unique `job_id + candidate_id`) |
+| `candidate_profiles` | A job seeker's profile card (one per user): `full_name`, `headline`, `city`, `experience` / `education` / `skills` (JSONB), `strengths`, `growth_areas`, `source` (`auto` / `manual`), `status` (`draft` / `published`), `about`, `certifications` / `projects` (JSONB), `disability` (written by the job seeker only), `date_of_birth` / `gender` (DigiLocker only, never written by the API), `extracted` (the last build's result), `build_status` (`building` / `done` / `failed`), `build_error`, `build_started_at`, `docs_hash`, `published_at`. Experience / education / certification entries carry `from_documents` (set by the server only). Migrations: `002`, `003`, `004` |
 | `verification_documents` | The files of a step: `original_name`, `stored_name` (encrypted file in `storage/documents`), `file_type`, `size_bytes`, `sha256`. The same file can't be used twice by one user (unique `user_id + sha256`). Replacing a step's files marks the old rows deleted and removes the old files |
 
-`users` also holds `onboarding_step` (where the user is; the app opens that screen after login), `candidate_type` (job seekers), `company_type` (recruiters), `verification_completed_at` (when the user pressed Submit), and the login lock (`failed_login_count`, `login_locked_until`).
+`users` also holds `mobile_verified_at` / `email_verified_at` (set at sign-up by the two codes, and when the number / email changes; older accounts may have no `email_verified_at` until a password reset), `onboarding_step` (where the user is; the app opens that screen after login), `candidate_type` (job seekers), `company_type` (recruiters), `verification_completed_at` (when the user pressed Submit), the check after Submit (`verification_status` `pending` / `verified` / `failed`, `verification_due_at`, `verification_decided_at`, `verification_failed_reason`; migration `004_verification_review_and_profile_details.sql`), and the login lock (`failed_login_count`, `login_locked_until`).
 
 **Database rules for every new table:**
 
@@ -207,7 +232,7 @@ Local database: `role_app` on the local PostgreSQL 18 (`psql` is at `C:\Program 
 
 Build each API's Joi schema from these instead of writing the rule again:
 
-`email` (trimmed, lowercase, max 254), `countryCode` (only `constant.ALLOWED_COUNTRY_CODES`, `+91` by default), `mobileNumber` (7–15 digits), `indianMobileNumber` (10 digits starting 6–9), `newPassword` (8–64, a letter and a number, max 72 bytes), `confirmPassword("password")`, `username`, `fullName` (letters, spaces, `.` `'` `-`), `mustAccept` (a checkbox that must be ticked), `address`, `language`, `otp` (6-digit string), `deviceFields` (an object to spread in), `pagination` (`page`, `limit`), `dateRange` (`search`, `from_date`, `to_date`), `id`.
+`email` (trimmed, lowercase, max 254), `countryCode` (only `constant.ALLOWED_COUNTRY_CODES`, from `config/countries.js`, `+91` by default), `phoneNumber` (the number for the `country_code` next to it: `+91` → `indianMobileNumber`, others 6–14 digits and at most 15 with the code; use it for every phone field), `mobileNumber` (7–15 digits), `indianMobileNumber` (10 digits starting 6–9), `newPassword` (8–64, a letter and a number, max 72 bytes), `confirmPassword("password")`, `username`, `fullName` (letters, spaces, `.` `'` `-`), `mustAccept` (a checkbox that must be ticked), `address`, `language`, `otp` (6-digit string), `deviceFields` (an object to spread in), `pagination` (`page`, `limit`), `dateRange` (`search`, `from_date`, `to_date`), `id`.
 
 Add `.required()` where a field must be sent: `email: email.required()`.
 
@@ -232,17 +257,42 @@ jobRoutes.put("/:id", middleware.allowedRoles(constant.ROLES.EMPLOYER), middlewa
 
 ## Auth APIs (`/api/v1/auth`)
 
-Sign-up matches the mockup's "Create your account" screen: Name, Email, Password, Phone + "Send code", SMS code, and the checkboxes.
+Sign-up matches the mockup's "Create your account" screen: Name, Email + "Send code", email code, Password, Phone (country picker) + "Send code", SMS code, and the checkboxes. Both roles prove their email and their phone with a code before the account exists.
 
 | Method | Path | Access | Body |
 | --- | --- | --- | --- |
-| POST | `/send-otp` | Public, 20 / 15 min per IP | `mobile_number` (10 digits, 6–9 first), `country_code` (`+91`), `purpose` (`signup`) |
+| POST | `/send-otp` | Public, 20 / 15 min per IP | `country_code` (any code in `config/countries.js`, `+91` default), `mobile_number` (`phoneNumber` rule), `purpose` (only `signup`, may be left out) |
+| POST | `/send-email-otp` | Public, 20 / 15 min per IP | `email` |
 | POST | `/login` | Public, 30 / 15 min per IP | `email`, `password`, optional device fields |
-| POST | `/signup` | Public, 20 / 15 min per IP | `role` (`candidate` / `employer`), `full_name`, `email`, `password`, `country_code`, `mobile_number`, `otp`, `is_adult` (true), `accept_terms` (true), `accept_reference_check` (true, `candidate` only), optional device fields: `device_uid`, `device_type` (`web` default), `device_name`, `device_model`, `os_version`, `app_version`, `push_token` |
+| POST | `/signup` | Public, 20 / 15 min per IP | `role` (`candidate` / `employer`), `full_name`, `email`, `email_otp`, `password`, `country_code`, `mobile_number`, `otp`, `is_adult` (true), `accept_terms` (true), `accept_reference_check` (true, `candidate` only), optional device fields: `device_uid`, `device_type` (`web` default), `device_name`, `device_model`, `os_version`, `app_version`, `push_token` |
+| POST | `/forgot-password` | Public, 20 / 15 min per IP (shared with reset) | `email` |
+| POST | `/reset-password` | Public, same limit | `email`, `otp`, `password` |
+
+**Phone numbers from other countries:** any country in `config/countries.js` can sign up (Cuba, Iran, North Korea and Syria are left out; the frontend's picker has the same list). Before going live, limit the SMS provider to these countries and watch for SMS pumping (fake sign-ups that run up the SMS bill); the per-number limits still apply.
+
+**send-email-otp:** refuses an email that already has an account; same limits as the SMS code. **signup** checks the SMS code, then the email code; a wrong one answers `data.field` = `otp` or `email_otp`. Both codes are used up in the sign-up transaction and `email_verified_at` / `mobile_verified_at` are set.
+
+**forgot-password:** makes a code (keyed by the email's hash) whether or not an account uses the email, emails it only when one does (in the background), and always answers `rest_reset_code_sent`, so it can't be used to find accounts. **reset-password:** checks the code, saves the new password, lifts the login lock, sets `email_verified_at` if empty, and logs the user out on every device.
 
 **send-otp:** refuses a number that already has an account. Per number: one code every 60 s (`rest_otp_wait_before_resend`, `data.retry_after_seconds`) and 5 an hour (`rest_otp_limit_reached`). The code is valid 5 minutes. Success: `data = { expires_in_seconds, resend_after_seconds }`.
 
-**signup:** if both the email and the mobile already have an account → `rest_account_exists_login` (the person is coming back: log in). Otherwise checks email and mobile are free, then the newest code for that number (5 guesses, single use, expiry). Then in **one transaction**: the code is marked used, and the `users` row, the `user_consents` rows and the `user_devices` login are saved. Success: `data = { token, device_uid, is_steps, next_step, current_step, user }` (the app / browser keeps `device_uid` and sends it with every login), where `next_step` is `institution_verification` (job seeker) or `company_type` (recruiter), the next screen in the mockup. A sign-up racing another with the same email / mobile gets the friendly "already exists" message (from the unique constraint). The mobile number is saved only here, after the code proved it.
+**signup:** if both the email and the mobile already have an account → `rest_account_exists_login` (the person is coming back: log in). Otherwise checks email and mobile are free, then the newest SMS code for that number and the newest email code for that email (5 guesses each, single use, expiry). Then in **one transaction**: both codes are marked used, and the `users` row, the `user_consents` rows and the `user_devices` login are saved. Success: `data = { token, device_uid, is_steps, next_step, current_step, user }` (the app / browser keeps `device_uid` and sends it with every login), where `next_step` is `institution_verification` (job seeker) or `company_type` (recruiter), the next screen in the mockup. A sign-up racing another with the same email / mobile gets the friendly "already exists" message (from the unique constraint). The mobile number and the email are saved only here, after the codes proved them.
+
+## Account APIs (`/api/v1/account`, both roles, logged in)
+
+**Settings** (Account page): `GET /settings` → `{ ghost_mode, candidate_type, company_type, verification: { status, due_at }, profile, resumes }`; `profile` (`{ status: null | draft | published, headline, city }`) and `resumes` (`{ count, default_name }`) are for job seekers only, `null` for recruiters. `PUT /ghost-mode` `{ on: boolean }` saves `users.ghost_mode` (job seekers hidden from every deck, recruiters not hiring; nothing reads it on the server yet). Migration: `006_resumes_and_ghost_mode.sql`.
+
+Each change below asks for the current password (`checkPassword`: wrong guesses count towards the login lock). All five share one per-IP limit (`constant.RATE_LIMITS.ACCOUNT`, 20 / 15 min); the codes also have the per-number / per-email limits of `config/otp.js`.
+
+| Method | Path | Body |
+| --- | --- | --- |
+| POST | `/email/send-code` | `email` (new; not the current one `rest_email_same`, not another account's) → code to the new address |
+| POST | `/email/verify` | `email`, `otp`, `password` → `{ user }`; the login email changes, `email_verified_at` set |
+| POST | `/phone/send-code` | `country_code`, `mobile_number` (new; `rest_mobile_same`, not another account's) → SMS code |
+| POST | `/phone/verify` | `country_code`, `mobile_number`, `otp`, `password` → `{ user }` |
+| DELETE | `/` | `password` → deletes the account |
+
+**Delete account** (one transaction): `users.is_deleted = 1` (the email and number can sign up again), every device logged out, the user's `verification_steps`, `verification_documents`, `candidate_resumes` and `candidate_profiles` soft-deleted (`extracted` cleared), their `job_applications` deleted, their open `jobs` closed (job list cache cleared). After the commit the folder `storage/documents/<user id>` is erased from disk, and the Cloudinary folder `resumes/<user id>/`. Migration: `005_email_codes_and_account.sql`.
 
 **login:** returns the same as signup: `data = { token, device_uid, is_steps, next_step, current_step, user }`, so a user who closed the app mid-verification continues where they left off (see "Where the app opens" below). A wrong email and a wrong password get the same message (and take the same time). 5 wrong passwords in a row lock the account for 15 minutes (`rest_login_locked`).
 
@@ -265,7 +315,7 @@ One engine runs both roles' flows. Each user's steps, in order, come from their 
    - full_time: `identity` → `employment` → `resume_docs`
    - freelancer: `identity` → `client_attestation` → `case_studies`
    - intern: `identity` → `resume`
-4. Submit → `build_profile` (straight into the app: build the profile card).
+4. Submit → `build_profile` (straight into the app: build the profile card), documents checked within 7 days.
 
 **Recruiters:**
 1. `company_type`: pick `registered_company` / `founder` → `company_verification`
@@ -273,15 +323,15 @@ One engine runs both roles' flows. Each user's steps, in order, come from their 
    - registered_company: `company_registration` (`business_type` `opc` → 1 document, `pvt_ltd` / `llp` → 2) → `identity`
    - founder, 4 stages: `identity` → `company_registration` (1 document) → `domain` (live, not free mail) → `work_email` (a mailbox on that domain, confirmed with an emailed code)
 3. A founder may **enter the app after any stage** (`/enter-app` → `limited_access`) with the limits of the stage reached (`constant.FOUNDER_STAGE_LIMITS`: 5 swipes/day + 1 job listing → 10 + 3 → 20 + 5 → no limit; in `/status` as `founder.limits`, for the swipe / job APIs to enforce) and keep verifying from the app.
-4. Submit → `active` (straight into the app, full access).
+4. Submit → `active` (straight into the app, full access), documents checked within 7 days.
 
 Until Submit the user may go back: redo a step (re-uploading replaces its files) or change the type (all steps except institution and identity are removed with their files; a founder who entered the app can't change type). After Submit everything is locked (`rest_verification_locked`). Every successful call returns the same data as `/status`.
 
 | Method | Path | Who | Body |
 | --- | --- | --- | --- |
-| GET | `/status` | both | – : `is_steps`, `next_step`, `current_step`, `role`, `onboarding_step`, `candidate_type`, `company_type`, `steps` (in order; each: `key`, `status`, `done`, `locked`, `files`, `doc_type`, `business_type`, `domain`, `work_email`…), `face_match_accepted`, `can_submit`, `founder` (`stage`, `limits`, `can_enter_app`) |
+| GET | `/status` | both | – : `is_steps`, `next_step`, `current_step`, `role`, `onboarding_step`, `candidate_type`, `company_type`, `steps` (in order; each: `key`, `status`, `done`, `locked`, `files`, `doc_type`, `business_type`, `domain`, `work_email`…), `can_submit`, `founder` (`stage`, `limits`, `can_enter_app`) |
 | POST | `/documents/:step` | both | multipart: `files`, plus `doc_type` (institution) or `business_type` (registered company). `:step` = `institution`, `employment`, `resume_docs`, `case_studies`, `resume`, `company_registration` |
-| POST | `/identity` | both | `accept_face_match` (true) |
+| POST | `/identity` | both | – (DigiLocker; there is no face match) |
 | POST | `/submit` | both | – |
 | POST | `/candidate-type` | job seekers | `candidate_type` |
 | POST | `/client-attestation` | job seekers | `client_name`, `client_email` (not the user's own) |
@@ -298,8 +348,8 @@ Each file must really be the type its name says (first bytes checked), and the s
 **Domain live** asks DNS only (the system resolver, 4 s timeout) and needs at least one public address: `localhost`-style domains (127.0.0.1, 10.x, 192.168.x…) are refused. The server never connects to a domain the user typed. **Work email**: must be on the verified domain or a subdomain, can't be used by another account, the code is limited like the SMS code (`config/otp.js`); changing the domain removes a work email confirmed on the old one.
 
 **Not connected yet (TODO):**
-- **Identity:** DigiLocker + face match. In development `/identity` passes at once (`provider = dev_stub`); in production it answers `rest_identity_unavailable`. Aadhaar numbers must never be sent to or stored by this server.
-- **Emails:** the client attestation email; in production the work email code is sent with `common.sendMail` (SMTP), in development it is not sent (code `123456`).
+- **Identity:** DigiLocker. In development `/identity` passes at once (`provider = dev_stub`); in production it answers `rest_identity_unavailable`. Aadhaar numbers must never be sent to or stored by this server. **There is no face match** (dropped from the process; build it only if the product asks for it again).
+- **Emails:** the client attestation email. Every other email goes through `mail.sendEmail` (see "Emails").
 - **Documents:** virus scanning / OCR (to check a file really is the document asked for), and a download API if documents are ever needed again (`common.decryptFile`).
 
 ## Job APIs (`/api/v1/jobs`)
@@ -308,14 +358,85 @@ Visitors see jobs on the home page and the jobs page without signing up. **Apply
 
 | Method | Path | Who | Body / query |
 | --- | --- | --- | --- |
-| GET | `/guest` | anyone (in `BYPASS_ROUTES`), 300 / 15 min per IP | query: `page`, `limit`, `search` (title / company / location), `job_type`, `work_mode` → `{ jobs, pagination: { page, limit, total } }` |
+| GET | `/guest` | anyone (in `BYPASS_ROUTES`), 300 / 15 min per IP | query: `page`, `limit`, `search` (title / company / location), `location`, `company`, `job_type`, `exclude_job_type`, `work_mode`, `salary_min`, `salary_max`, `ids`, `sort` → `{ jobs, pagination: { page, limit, total } }` |
+| GET | `/guest/facets` | anyone, same limit | → `{ total, locations, companies: [{ name, jobs, job_types, cities }] }` |
 | GET | `/guest/:id` | anyone, same limit | → `{ job }`, or code 3 when the job isn't listed |
 | POST | `/:id/apply` | job seekers, verified | – → `{ application: { id, job_id, status, applied_at } }`; again → `rest_already_applied` |
-| POST | `/` | recruiters, verified | `title`, `company_name`, `location`, `job_type` (`full_time` / `part_time` / `freelance` / `internship`), `work_mode` (`onsite` / `remote` / `hybrid`), optional `salary_min`, `salary_max` (≥ min), `description` → `{ job }` |
+| POST | `/` | recruiters, verified | `title`, `company_name`, `location`, `job_type` (`full_time` / `part_time` / `freelance` / `internship`), `work_mode` (`onsite` / `remote` / `hybrid`), optional `salary_min`, `salary_max` (≥ min), optional `experience_min`, `experience_max` (years, ≥ min), `description` → `{ job }` |
 
 Listed jobs are open, not deleted, and posted by a recruiter who isn't blocked or deleted. Job fields never include the recruiter's contact details. A recruiter may post with full access (`active`), or as a founder in `limited_access` up to `FOUNDER_STAGE_LIMITS[stage - 1].job_listings` open jobs (`rest_job_limit_reached`); the user row is locked while posting, so two posts at once can't pass the limit.
 
-Database change for an existing database: `database/migrations/001_jobs.sql` (already appended to `schema.sql`).
+`GET /jobs/guest` takes more filters (`location`, `company`, `exclude_job_type`, `salary_min` / `salary_max`, `experience_min` / `experience_max` (years: jobs whose range reaches into it; jobs that don't state it are left out), `ids`, `sort` = `new` / `salary` / `experience`), returns the page and the total from one query (`COUNT(*) OVER()`), and `GET /jobs/guest/facets` returns the total, the cities and the companies for the filters and the companies page. Both answers are cached in memory for `constant.JOB_LIST_CACHE_SECONDS` (per server process); posting a job clears the cache.
+
+Database changes for an existing database: `database/migrations/001_jobs.sql` … `007_cloudinary_resumes.sql` (all already in `schema.sql`).
+
+## Profile card APIs (`/api/v1/profile`)
+
+After Submit a job seeker is on `build_profile`, and Submit starts building their card in the background (`startProfileBuild` in `config/profileBuilder.js`, not awaited, so Submit stays fast). The builder reads the files of the steps in `constant.PROFILE_BUILD.DOC_STEPS` (resume steps only, never identity / institution documents): PDF text through `unpdf`, DOCX through `mammoth`, DOC through `word-extractor`, JPG / PNG through `tesseract.js` OCR (English data from `@tesseract.js-data/eng`, nothing downloaded). Scanned PDFs have no text and are skipped. `parseResume` splits the text at its headings (Experience, Education, Skills…) and copies only lines it understands: dated jobs, degrees, listed skills, the name and headline at the top. A document without two resume sections or a dated job / degree is not a resume (a quotation, an ID card). The best document wins, the result is cut to `constant.PROFILE_LIMITS` (`cleanProfile`) and saved as a **draft** with `build_status = done`. `docs_hash` (SHA-256 of the documents' `sha256` values) means the same documents are never read twice; the row is claimed with one UPDATE so only one build runs per user (a build stuck in `building` for `PROFILE_BUILD.STALE_MINUTES` may start again). Strengths and growth areas are never extracted. `PUT /` saves and publishes the card; the first save moves the user to `active`. A published card is never overwritten by a build.
+
+| Method | Path | Who | Body |
+| --- | --- | --- | --- |
+| GET | `/me` | job seekers | – : `{ build: { status, message, can_retry }, can_auto_build, profile }` |
+| POST | `/auto-build` | job seekers on `build_profile`, 20 / 15 min per IP | – : same as `/me` (starts the build, answers at once) |
+| PUT | `/` | job seekers on `build_profile` / `active` | `full_name`, `headline`, `city`, `about`, `experience`, `education` (with `start_year`), `skills`, `certifications`, `projects` (`link`: http(s) only), `strengths`, `growth_areas`, `disability` |
+
+**Verified badge:** an entry gets `verified: true` only when it comes from the documents (`from_documents`) **and** `users.verification_status` is `verified`. The server decides `from_documents` on every save by comparing each entry with `extracted` (what the resume said): an entry changed or added by hand is self-declared. Whatever `from_documents` / `verified` the app sends is stripped (`validateJoi` `stripUnknown`).
+
+Nothing leaves the server. Never read identity or institution documents for the card, and never save or log the extracted text.
+
+## Resume APIs (`/api/v1/resumes`, job seekers, logged in)
+
+Account → Resumes. **Uploads go to Cloudinary** (`config/cloudinary.js`, `CLOUDINARY_*` in `.env`), straight from the browser:
+1. `POST /upload-signature` `{ file_type }` → the server signs the upload (folder `resumes/<user id>`, a random `public_id` it picks, `type: authenticated`) and answers `{ upload_url, api_key, signature, folder, public_id, timestamp, type, max_mb }`. The API secret never leaves the server.
+2. The browser posts the file and those fields to `upload_url` (Cloudinary, `raw` resource type).
+3. `POST /` with Cloudinary's answer `{ public_id, version, signature }` plus `file_name`, `name`, `tags`. The server checks the signature (SHA-1 of `public_id` + `version` + secret: the answer really came from Cloudinary) and that `public_id` is in the user's folder, reads the file once to check its real type from the bytes, its size and that it isn't saved already, then saves `cloudinary_public_id` and `file_url` (`storage = cloudinary`). A refused file is removed from Cloudinary again.
+
+Files are `authenticated`: their link doesn't open without a signature, so a resume is never public. **Open** = `GET /:id/link` → `{ url, expires_in_seconds }`: a Cloudinary download link that works for `CLOUDINARY.LINK_SECONDS` (`attachment: false`, so a PDF shows in the browser); `url` is null while the file is still on this server. Resumes copied from verification are moved to Cloudinary the next time the list is read (`moveLocalResumesToCloudinary`; a file that fails stays here and is tried again). Uploads that never reach step 3 stay on Cloudinary (no cleanup job yet).
+
+Type `constant.RESUMES.TYPES` (PDF, DOC, DOCX, up to `MAX_MB` 5), at most `RESUMES.MAX` (10) per job seeker, the same file only once (`uq_candidate_resumes_file`). One default per job seeker (`uq_candidate_resumes_default`): a new upload becomes the default; deleting the default makes the newest one left the default. Every write locks the user's row, so two requests at once can't leave two defaults. Every answer is the whole list: `{ resumes: [{ id, name, tags, file_name, file_type, size_bytes, is_default, from_verification, uploaded_at }], limits: { max, max_mb, types } }`.
+
+**From verification:** the PDF / Word files of the steps in `RESUMES.IMPORT_STEPS` (`resume`, `resume_docs`) are copied in on this server (a new encrypted copy under `storage/documents/<user id>/`, `storage = local`, `document_id` set) the first time the list or Settings is read (`importVerificationResumes`). A copy the job seeker deleted is never copied in again.
+
+| Method | Path | Body |
+| --- | --- | --- |
+| GET | `/` | – |
+| POST | `/upload-signature` | `file_type` (pdf / doc / docx) → the signed upload fields; `rest_resume_upload_unavailable` (Cloudinary not set up), `rest_resume_limit` |
+| POST | `/` | `public_id`, `version`, `signature` (Cloudinary's answer), `file_name`, `name` (≤ 64, the file name when empty), `tags` ("Product Design, Figma": ≤ 5, each ≤ 32) → `rest_resume_uploaded`; `rest_resume_upload_invalid`, `rest_resume_duplicate`, `rest_resume_limit` (`{ max }`), `rest_file_type_not_allowed`, `rest_file_too_large` |
+| PUT | `/:id/default` | – → `rest_resume_default_set` |
+| DELETE | `/:id` | – → `rest_resume_deleted` (the file is erased, here or on Cloudinary) |
+| GET | `/:id/link` | – → `{ url, expires_in_seconds }` (Cloudinary, a few minutes) |
+| GET | `/:id/file` | – → the file itself (`Content-Disposition: inline`), not JSON. The frontend proxy passes `content-disposition` through |
+
+Another user's id, or a deleted one, is `rest_resume_not_found`.
+
+## Matching APIs (`/api/v1/matching`, both roles, in the app)
+
+Discover → request → match (`modules/v1/module/matchingModule.js`, tables `swipes`, `match_requests`, `matches`, migration `009_matching.sql`). Job seekers swipe on **jobs**; recruiters swipe on **job seekers for one of their jobs**. Every row is about one job seeker and one job (the recruiter is the job's owner). Only jobs of real recruiters are in Discover: jobs of `MATCHING.IMPORTED_JOBS_EMAIL` (imported from job sites) stay in Jobs (Apply), since nobody would answer a request. In the app = job seekers on `build_profile` / `active`, recruiters on `active` / `limited_access` (else `rest_verification_required`).
+
+- **Deck** (`GET /deck`, recruiters `?job_id=`, their newest open job when missing): job seekers get open requestable jobs of recruiters not in ghost mode; recruiters get published cards of job seekers not in ghost mode. Already passed, requested (live or declined) or matched cards are left out. The newest `MATCHING.DECK_POOL` are scored with `config/fitScore.js` (0–100 from skills, titles, years, place, kind of job; missing data counts as half) and the best `DECK_SIZE` come back. `can_request` = the job seeker has a published card (needed to send a request).
+- **Swipe** (`POST /swipe` `{ job_id, candidate_id (recruiters), action: pass | request }`): pass → `swipes`; request → `match_requests` (`expires_at` = +`REQUEST_DAYS` 15). The other side having asked already → their request is accepted and it is a match at once (`rest_matched`, `{ match }`). A pair + job is locked with `pg_advisory_xact_lock` so two swipes at the same moment can't both insert. Refused: a request declined before (`rest_request_declined_before`), already sent, already matched, a job that isn't the recruiter's / not open (`rest_match_job_not_found`), a job seeker without a published card (`rest_match_profile_required`).
+- **Requests** (`GET /requests?box=received|sent`; `POST /requests/:id/accept` → `{ match }`, `/decline`): only the side a request was sent to may answer it. Pending requests past `expires_at` become `expired` when a user's requests are read and every night (cron, `expireRequests`).
+- **Matches** (`GET /matches`): only here do names, email, phone (and DigiLocker details, disability, project links) appear; job seekers see the recruiter's name and contact. `GET /matches/:id/resume` (recruiters): the job seeker's default resume (`sendDefaultResume`: a Cloudinary link or the file).
+- **Passes** (`GET /passes`, `DELETE /passes/:id`): Matches → Rejected, with undo.
+
+Cards: `{ card_id: "job-<id>", kind: "job", job, company_verified, fit: { score, parts }, recruiter }` and `{ card_id: "c<user id>-j<job id>", kind: "candidate", candidate_id, job, fit, person }`. Before a match `person` has no `full_name`, `email`, `phone`, `date_of_birth`, `gender`, `disability`, and project links are null. Recruiters' open jobs with their pending requests: `GET /api/v1/jobs/mine`. Credits are still counted in the app (not on the server yet).
+
+## Chat APIs (`/api/v1/chats`, both roles)
+
+One thread per match (`:id` = `matches.id`; `chatModule.js`, table `chat_messages`, migration `010_chat.sql`). Only the match's two sides can read or write it (anyone else: `rest_chat_not_found`). A closed match (an account was deleted) is read-only (`rest_chat_closed`).
+
+- **Fast list:** `matches` keeps `last_message_id` / `last_message_at` and each side's read pointer (`candidate_read_id`, `employer_read_id`). `GET /` returns every chat with its last message and unread count in one query: unread = the other side's messages with `id >` your read id, counted on the `(match_id, id)` index. Newest conversation first (`idx_matches_*_chat`).
+- **Messages:** `GET /:id/messages` = the newest `CHAT.PAGE` (50), oldest → newest, `has_more`; `?before=<id>` older ones (scrolling up), `?after=<id>` newer ones (the app polls every 4 s while a chat is open). `seen_up_to` = the other side has read your messages up to that id.
+- **Send:** `POST /:id/messages` `{ text }` (≤ 2000) or, job seekers, `{ resume: true }` (opens their current default resume). `POST /:id/files` form-data `file`: PDF, JPG, PNG, DOC, DOCX up to `CHAT.FILE_MB` (10), type checked from the bytes; kept on Cloudinary in `chats/<match id>` (private) or, until Cloudinary is set up, encrypted under `storage/documents/<sender id>/`. Saving a message moves `last_message_*` and the sender's read pointer in one transaction with the match row locked.
+- **Open a file:** `GET /:id/messages/:messageId/file` → `{ url }` (Cloudinary, a few minutes) or the file. **Read:** `POST /:id/read` `{ message_id }` (only moves forward, never past the last message).
+
+Deleting an account closes its matches, expires its pending requests and hides the messages it sent (their Cloudinary files are removed).
+
+## Card files and reports
+
+**Files on the card** (`profile_files`, migration `011_profile_files.sql`): `POST /api/v1/profile/files` form-data `file` + `purpose` (`proof` = "Add proof" for an experience / education / certification entry; `project` = a case study, project or research paper). PDF, JPG, PNG, DOC, DOCX up to `PROFILE_FILES.MAX_MB` (10), type checked from the bytes, kept on Cloudinary in `profiles/<user id>` (private). Answers `{ file: { id, name, type, size } }`; the app puts the id on the entry (`proof_file_id`) or project (`file_id`) and saves the card with `PUT /profile`, which keeps only ids that are the user's own (`keepOwnFiles`). `GET /api/v1/profile/files/:id` opens one for its owner or a recruiter matched with them (`{ url }` or the file). Before a match, recruiters' cards have no project `file_id`. Uploaded proof is for the team to check; an entry shows Verified only when it came from the documents and the documents passed the check.
+
+**Reports** (`reports`, migration `012_reports.sql`): `POST /api/v1/reports` `{ job_id | candidate_id (or neither, from the Help center), reason: fee | fake | abuse | other, note? }`. A job reports its recruiter. One open report per person and account: reporting again updates it. Nobody is frozen automatically; the team reviews (`status`).
 
 ## Coding rules for this backend
 
@@ -343,11 +464,25 @@ Database change for an existing database: `database/migrations/001_jobs.sql` (al
 | `ADMIN_PANEL_URL` | Frontend address allowed by CORS |
 | `API_KEY` | Value every client sends in the `api-key` header |
 | `JWT_WEB_TOKEN` | JWT signing secret (long random string, 32+ bytes) |
-| `OTP_SECRET` | Key for hashing SMS codes and unverified mobile numbers (long random string) |
+| `OTP_SECRET` | Key for hashing codes and unverified mobile numbers / emails (long random string) |
 | `FILE_ENCRYPTION_KEY` | 64 hex characters: encrypts verification documents. **Never change it once files exist** (they could no longer be opened); back it up safely |
 | `KEY`, `IV` | AES key (32 characters) and IV (16 characters) for encrypted bodies. Must match `enc_dec.html` |
 | `DATABASE_URL` or `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | PostgreSQL connection |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Email sending |
-| `APP_NAME` | Name shown in the OTP email |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Email sending (`config/mail.js`) |
+| `APP_NAME` | Sender name and the name inside emails (default `rôle.`) |
+| `MAIL_ENABLED` | `true` = really send emails outside production too (email codes are then random) |
 
 Never commit `.env` or `enc_dec.html`. Both are in `.gitignore`.
+
+
+
+
+
+Explain me this. 
+Client attestation is not sent. No email goes to the client, yet the step counts as done the moment it is saved.
+Founder swipe limits are only counted in the browser. There is no swipe API.
+The founder's job limit is also counted from local data in the browser. The server does enforce it.
+Recruiters have no company profile. "Edit profile" for a recruiter is demo data, and editing a job only changes the browser copy.
+
+
+A job seeker can apply for jobs before publishing their profile card: right after Submit, while they are still on the build-profile screen.

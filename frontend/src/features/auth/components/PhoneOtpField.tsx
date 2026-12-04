@@ -1,0 +1,139 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { countryFor, DEFAULT_COUNTRY, isCountryCode, mobileRule } from '@/constants/countries';
+import { CountryCodePicker } from '@/components/ui/CountryCodePicker';
+import type { ApiResponse, OtpData } from '@/types/api';
+import { authService } from '@/services/auth.service';
+import { errMsg } from '@/services/api-client';
+import { toast } from '@/store/ui-store';
+import { DemoCode } from './DemoCode';
+
+export interface PhoneOtpValue {
+  /** Country code, e.g. "+91". */
+  cc: string;
+  /** The picked country ("US" or "CA" for +1). */
+  iso: string;
+  mobile: string;
+  otp: string;
+  /** The full number the code was sent to (empty until a code is sent). */
+  sentTo: string;
+}
+
+export const emptyPhone = (): PhoneOtpValue => ({ cc: DEFAULT_COUNTRY.dial, iso: DEFAULT_COUNTRY.iso, mobile: '', otp: '', sentTo: '' });
+
+/** "98765 43210" for Indian numbers, as typed for the rest. */
+const spaced = (cc: string, m: string) => (cc === '+91' ? m.replace(/(\d{5})(?=\d)/, '$1 ') : m);
+
+/** Counts down the seconds until "Resend" opens again. */
+export function useResendWait(): [number, (s: number) => void] {
+  const [wait, setWait] = useState(0);
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+  return [wait, setWait];
+}
+
+/**
+ * Phone (country picker + number), "Send code" and the SMS code box.
+ * The code box opens only after a code is sent; changing the number asks for a new code.
+ * `send` sends the code (sign-up by default; the account screen passes its own).
+ */
+export function PhoneOtpField({
+  value,
+  onChange,
+  send = (cc, m) => authService.sendOtp(cc, m),
+  label = 'Phone',
+}: {
+  value: PhoneOtpValue;
+  onChange: (v: PhoneOtpValue) => void;
+  send?: (cc: string, mobile: string) => Promise<ApiResponse<OtpData & { retry_after_seconds?: number }>>;
+  label?: string;
+}) {
+  const [sending, setSending] = useState(false);
+  const [wait, setWait] = useResendWait();
+  const [err, setErr] = useState('');
+  const [demoCode, setDemoCode] = useState<string>();
+  const { cc, iso, mobile, otp, sentTo } = value;
+  const rule = mobileRule(cc);
+  const sent = !!sentTo && sentTo === cc + mobile;
+  const country = countryFor(cc, iso) || DEFAULT_COUNTRY;
+
+  const sendCode = async () => {
+    setErr('');
+    if (!isCountryCode(cc)) return setErr('Pick your country code from the list.');
+    if (!rule.test(mobile)) return setErr(rule.error);
+    setSending(true);
+    const j = await send(cc, mobile);
+    setSending(false);
+    if (j.code !== 1) {
+      if (j.data?.retry_after_seconds) setWait(j.data.retry_after_seconds);
+      setErr(errMsg(j));
+      return;
+    }
+    setWait(j.data?.resend_after_seconds || 60);
+    onChange({ ...value, sentTo: cc + mobile, otp: '' });
+    setDemoCode(j.data?.demo_code);
+    if (j.data?.demo_code) return toast('Testing mode.', 'Use code ' + j.data.demo_code + '.');
+    toast('Code sent by SMS.', 'It is valid for ' + Math.round((j.data?.expires_in_seconds || 300) / 60) + ' minutes.');
+  };
+
+  return (
+    <>
+      <div className="fld">
+        <label htmlFor="suPhone">{label}</label>
+        <div className="row phrow" style={{ gap: 8 }}>
+          <CountryCodePicker
+            value={country}
+            onChange={(c) => {
+              setErr('');
+              onChange({ ...value, cc: c.dial, iso: c.iso, mobile: mobile.slice(0, mobileRule(c.dial).max) });
+            }}
+          />
+          <input
+            id="suPhone"
+            type="tel"
+            inputMode="numeric"
+            autoComplete="tel-national"
+            placeholder={cc === '+91' ? '98765 43210' : 'Mobile number'}
+            maxLength={rule.max + 1}
+            style={{ flex: 1, minWidth: 0 }}
+            value={spaced(cc, mobile)}
+            onChange={(e) => {
+              setErr('');
+              onChange({ ...value, mobile: e.target.value.replace(/\D/g, '').slice(0, rule.max) });
+            }}
+          />
+          <button type="button" className="mini" style={{ flexShrink: 0 }} onClick={sendCode} disabled={sending || wait > 0}>
+            {sending ? 'Sending…' : wait > 0 ? `Resend in ${wait}s` : sent ? 'Resend code' : 'Send code'}
+          </button>
+        </div>
+        {err && (
+          <p role="alert" style={{ fontSize: 12.5, marginTop: 6, color: 'var(--red-soft)' }}>
+            {err}
+          </p>
+        )}
+        {sent && !err && !demoCode && (
+          <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+            Code sent to {cc} {spaced(cc, mobile)}.
+          </p>
+        )}
+        {sent && !err && <DemoCode code={demoCode} />}
+      </div>
+      <div className="fld">
+        <label htmlFor="suOtp">SMS code</label>
+        <input
+          id="suOtp"
+          placeholder={sent ? '6 digit code' : 'Send the code first'}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          disabled={!sent}
+          value={otp}
+          onChange={(e) => onChange({ ...value, otp: e.target.value.replace(/\D/g, '') })}
+        />
+      </div>
+    </>
+  );
+}

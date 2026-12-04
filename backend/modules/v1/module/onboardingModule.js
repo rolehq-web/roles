@@ -1,5 +1,3 @@
-import fs from "fs";
-import path from "path";
 import crypto from "crypto";
 import dns from "dns";
 import net from "net";
@@ -7,12 +5,13 @@ import db from "../../../config/db.js";
 import common from "../../../config/common.js";
 import constant from "../../../config/constant.js";
 import otp from "../../../config/otp.js";
+import mail from "../../../config/mail.js";
 import middleware from "../../../middleware/middleware.js";
-import { createOtpMailTemplate } from "../../../config/mail.js";
+import { startProfileBuild } from "../../../config/profileBuilder.js";
 
 const {
     ROLES, ONBOARDING_STEP, EDITABLE_STEPS, VERIFYING_STEPS, TYPE_CHANGE_STEPS, TYPE_STEPS, UPLOAD_STEPS, STEP_STATUS, BUSINESS_TYPES,
-    FOUNDER_STAGE_LIMITS, FREE_MAIL_DOMAINS, FILE_SIGNATURES, DOCUMENT_DIR, OTP_PURPOSE, DB_ERROR,
+    FOUNDER_STAGE_LIMITS, FREE_MAIL_DOMAINS, OTP_PURPOSE, DB_ERROR,
 } = constant;
 
 // Steps where the user may press Submit
@@ -45,7 +44,8 @@ const founderStage = (steps) => {
 // so two requests at the same moment can't skip a step or submit twice
 const loadUser = async (client, userId, lock = false) => {
     const result = await client.query(
-        `SELECT id, role, full_name, email, onboarding_step, candidate_type, company_type, verification_completed_at
+        `SELECT id, role, full_name, email, onboarding_step, candidate_type, company_type, verification_completed_at,
+                verification_status, verification_due_at, verification_decided_at, verification_failed_reason
          FROM users WHERE id = $1 AND is_deleted = 0 ${lock ? "FOR UPDATE" : ""}`,
         [userId],
     );
@@ -110,18 +110,16 @@ export const loadFounderLimits = async (client, userId) => {
 
 // Everything the app needs to draw the verification screens and to continue where the user left off
 const buildStatus = async (userId) => {
-    const user = await loadUser(db, userId);
-    const steps = await loadSteps(db, userId);
-    const docs = await db.query(
-        `SELECT id, step_id, original_name, file_type, size_bytes, created_at
-         FROM verification_documents WHERE user_id = $1 AND is_deleted = 0 ORDER BY id`,
-        [userId],
-    );
-    const consent = await db.query(
-        "SELECT 1 FROM user_consents WHERE user_id = $1 AND consent_type = $2",
-        [userId, constant.CONSENT_TYPES.FACE_MATCH],
-    );
-    const faceMatchAccepted = consent.rows.length > 0;
+    // The three reads don't depend on each other: run them at the same time (each takes its own pool connection)
+    const [user, steps, docs] = await Promise.all([
+        loadUser(db, userId),
+        loadSteps(db, userId),
+        db.query(
+            `SELECT id, step_id, original_name, file_type, size_bytes, created_at
+             FROM verification_documents WHERE user_id = $1 AND is_deleted = 0 ORDER BY id`,
+            [userId],
+        ),
+    ]);
 
     const stepView = (key) => {
         const step = steps[key];
@@ -167,11 +165,16 @@ const buildStatus = async (userId) => {
         candidate_type: user.candidate_type,
         company_type: user.company_type,
         steps: flow.map(stepView),
-        face_match_accepted: faceMatchAccepted,
-        can_submit: SUBMIT_STEPS.includes(user.onboarding_step) && typePicked
-            && flow.every((key) => isDone(steps[key])) && faceMatchAccepted,
+        can_submit: SUBMIT_STEPS.includes(user.onboarding_step) && typePicked && flow.every((key) => isDone(steps[key])),
         founder,
         verification_completed_at: user.verification_completed_at,
+        // The check after Submit: null before Submit; pending (until due_at, the app shows a banner), verified, failed
+        verification: {
+            status: user.verification_status,
+            due_at: user.verification_due_at,
+            decided_at: user.verification_decided_at,
+            failed_reason: user.verification_status === constant.VERIFICATION_STATUS.FAILED ? user.verification_failed_reason : null,
+        },
     };
 };
 
@@ -225,45 +228,7 @@ const dropSteps = async (client, stepIds) => {
     return docs.rows.map((row) => row.stored_name);
 };
 
-// ---------- Helpers: files ----------
-
-// The real type of an uploaded file, from its first bytes (not its name), or null when the name and the bytes
-// don't agree: a renamed file (e.g. script.exe → cv.pdf) is refused
-const fileTypeOf = (file) => {
-    let ext = path.extname(file.originalname).slice(1).toLowerCase();
-    if (ext === "jpeg") {
-        ext = "jpg";
-    }
-    const signature = FILE_SIGNATURES[ext];
-    if (!signature) {
-        return null;
-    }
-    const start = file.buffer.subarray(0, signature.length / 2).toString("hex");
-    return start === signature ? ext : null;
-};
-
-// The uploaded name, shown back to the user only: no folders, no control characters, at most 256 characters
-const cleanFileName = (name) => path.basename(name).replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 256) || "file";
-
-// Saves one file encrypted under DOCUMENT_DIR/<user id>/<random>.bin and returns that name
-const saveEncryptedFile = async (userId, buffer) => {
-    const stored_name = `${userId}/${crypto.randomUUID()}.bin`;
-    const fullPath = path.join(DOCUMENT_DIR, stored_name);
-    await fs.promises.mkdir(path.dirname(fullPath), { recursive: true });
-    await fs.promises.writeFile(fullPath, common.encryptFile(buffer), { flag: "wx" });
-    return stored_name;
-};
-
-// Removes saved files (replaced documents, or the files of a request that failed). A missing file is fine
-const removeFiles = async (storedNames) => {
-    for (const name of storedNames) {
-        try {
-            await fs.promises.unlink(path.join(DOCUMENT_DIR, name));
-        } catch (error) {
-            if (error.code !== "ENOENT") console.error("Error deleting document:", error.message);
-        }
-    }
-};
+// Files: common.fileTypeOf / cleanFileName / saveEncryptedFile / removeFiles (shared with the Resumes APIs)
 
 // ---------- Helpers: company domain and work email ----------
 
@@ -300,19 +265,6 @@ const checkWorkEmail = async (userId, steps, work_email) => {
         [work_email, userId],
     );
     return used.rows.length > 0 ? "rest_work_email_used" : null;
-};
-
-// The work email code. Outside production no email is sent (the code is always constant.DEV_OTP)
-const sendWorkEmailCode = async (user, work_email, code) => {
-    if (process.env.NODE_ENV !== "production") {
-        console.log("[Email not sent in development] work email code");
-        return;
-    }
-    await common.sendMail({
-        to: work_email,
-        subject: "Your rôle. work email code",
-        html: createOtpMailTemplate({ userName: user.full_name, otp: code, otpType: "work_email" }),
-    });
 };
 
 // ---------- APIs ----------
@@ -353,8 +305,8 @@ const onboardingModule = {
             // Check every file before saving any
             const checked = [];
             for (const file of files) {
-                const name = cleanFileName(file.originalname);
-                const file_type = fileTypeOf(file);
+                const name = common.cleanFileName(file.originalname);
+                const file_type = common.fileTypeOf(file);
                 if (!file_type || !rule.types.includes(file_type)) {
                     return middleware.sendError(res, "rest_file_type_not_allowed", { file: name, allowed_types: rule.types });
                 }
@@ -410,7 +362,7 @@ const onboardingModule = {
                 replacedFiles = old.rows.map((row) => row.stored_name);
 
                 for (const c of checked) {
-                    const stored_name = await saveEncryptedFile(userId, c.file.buffer);
+                    const stored_name = await common.saveEncryptedFile(userId, c.file.buffer);
                     writtenFiles.push(stored_name);
                     await client.query(
                         `INSERT INTO verification_documents (user_id, step_id, original_name, stored_name, file_type, size_bytes, sha256)
@@ -426,13 +378,13 @@ const onboardingModule = {
             });
 
             if (errorKey) {
-                await removeFiles(writtenFiles);
+                await common.removeFiles(writtenFiles);
                 return middleware.sendError(res, errorKey);
             }
-            await removeFiles(replacedFiles);
+            await common.removeFiles(replacedFiles);
             return middleware.sendSuccess(res, "rest_documents_uploaded", await buildStatus(userId));
         } catch (error) {
-            await removeFiles(writtenFiles);
+            await common.removeFiles(writtenFiles);
             // The same file sent in two requests at the same moment: the unique index stops the second one
             if (error.code === DB_ERROR.UNIQUE_VIOLATION && error.constraint === "uq_verification_documents_file") {
                 return middleware.sendError(res, "rest_file_used_for_other_step");
@@ -475,16 +427,15 @@ const onboardingModule = {
             if (errorKey) {
                 return middleware.sendError(res, errorKey);
             }
-            await removeFiles(removedFiles);
+            await common.removeFiles(removedFiles);
             return middleware.sendSuccess(res, "rest_onboarding_saved", await buildStatus(userId));
         } catch (error) {
             return middleware.sendServerError(res, "onboardingModule.selectType", error);
         }
     },
 
-    // "Identity match / verification" (DigiLocker + live face scan), job seekers and recruiters. The face-match
-    // consent is saved first.
-    // TODO: connect DigiLocker and the face-match provider. Until then the step passes automatically in
+    // "Identity verification" (DigiLocker), job seekers and recruiters. There is no face match.
+    // TODO: connect DigiLocker. Until then the step passes automatically in
     // development (provider "dev_stub") and is refused in production. Aadhaar numbers are never sent to or
     // stored by this server: DigiLocker returns the verified details itself
     async verifyIdentity(request, res) {
@@ -499,13 +450,6 @@ const onboardingModule = {
                 if (notAllowed) {
                     return notAllowed;
                 }
-                await client.query(
-                    `INSERT INTO user_consents (user_id, consent_type, version, ip_address, user_agent)
-                     VALUES ($1, $2, $3, $4, $5)
-                     ON CONFLICT ON CONSTRAINT uq_user_consents DO NOTHING`,
-                    [userId, constant.CONSENT_TYPES.FACE_MATCH, constant.CONSENT_VERSION, request.ip || null,
-                        request.get("user-agent")?.slice(0, 512) || null],
-                );
                 await saveStep(client, userId, "identity", { status: STEP_STATUS.VERIFIED, provider: "dev_stub" });
             });
 
@@ -608,17 +552,14 @@ const onboardingModule = {
             }
 
             try {
-                await sendWorkEmailCode(user, work_email, created.code);
+                await mail.sendEmail({ to: work_email, template: "otp", data: { code: created.code, purpose: "work_email", name: user.full_name } });
             } catch (error) {
                 await otp.remove(created.otpId);
                 console.error("Work email code not sent:", error.message);
                 return middleware.sendError(res, "rest_mail_failed");
             }
 
-            return middleware.sendSuccess(res, "rest_email_code_sent", {
-                expires_in_seconds: constant.OTP_EXPIRY_MINUTES * 60,
-                resend_after_seconds: constant.OTP_RESEND_SECONDS,
-            });
+            return middleware.sendSuccess(res, "rest_email_code_sent", otp.sentData(created));
         } catch (error) {
             return middleware.sendServerError(res, "onboardingModule.sendWorkEmailCode", error);
         }
@@ -695,7 +636,7 @@ const onboardingModule = {
         }
     },
 
-    // "Submit": every step of the picked type must be done and the face-match consent given.
+    // "Submit": every step of the picked type must be done.
     // There is no admin review or waitlist: the user goes straight into the app (job seeker → build_profile,
     // recruiter → active) and the verification is locked
     async submitVerification(request, res) {
@@ -710,21 +651,23 @@ const onboardingModule = {
                 if (missingSteps.length > 0) {
                     return "rest_verification_incomplete";
                 }
-                const consent = await client.query(
-                    "SELECT 1 FROM user_consents WHERE user_id = $1 AND consent_type = $2",
-                    [userId, constant.CONSENT_TYPES.FACE_MATCH],
-                );
-                if (consent.rows.length === 0) {
-                    return "rest_face_match_required";
-                }
+                // Into the app now; the documents are checked within VERIFICATION_REVIEW_DAYS (pending until then)
                 await client.query(
-                    "UPDATE users SET onboarding_step = $2, verification_completed_at = NOW() WHERE id = $1",
-                    [userId, constant.VERIFIED_STEP[user.role]],
+                    `UPDATE users SET onboarding_step = $2, verification_completed_at = NOW(),
+                         verification_status = $3, verification_due_at = NOW() + make_interval(days => $4),
+                         verification_decided_at = NULL, verification_failed_reason = NULL
+                     WHERE id = $1`,
+                    [userId, constant.VERIFIED_STEP[user.role], constant.VERIFICATION_STATUS.PENDING, constant.VERIFICATION_REVIEW_DAYS],
                 );
             });
 
             if (errorKey) {
                 return middleware.sendError(res, errorKey, missingSteps.length > 0 ? { missing_steps: missingSteps } : null);
+            }
+            // Job seekers: start building the profile card from their resume now, in the background, so it is
+            // usually ready when they reach the profile screen (a failure here never fails the Submit)
+            if (request.loginUser.role === ROLES.CANDIDATE) {
+                startProfileBuild(userId).catch((error) => console.error("submitVerification: profile build not started:", error.message));
             }
             return middleware.sendSuccess(res, "rest_verification_submitted", await buildStatus(userId));
         } catch (error) {

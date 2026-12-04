@@ -16,6 +16,9 @@ const guestLimit = middleware.rateLimiter(RATE_LIMITS.JOB_LIST.max, RATE_LIMITS.
 // ---------- Guests (no login: "/api/v1/jobs/guest" is in constant.BYPASS_ROUTES) ----------
 jobRoutes.get("/guest", guestLimit, middleware.validateJoi(listJobsSchema), jobController.listJobs);
 
+// Filter options + companies (total, cities, companies with their open jobs). Before "/guest/:id"
+jobRoutes.get("/guest/facets", guestLimit, jobController.listFacets);
+
 jobRoutes.get("/guest/:id", guestLimit, jobController.getJob);
 
 // ---------- Job seekers ----------
@@ -23,6 +26,9 @@ jobRoutes.get("/guest/:id", guestLimit, jobController.getJob);
 jobRoutes.post("/:id/apply", candidates, jobController.applyJob);
 
 // ---------- Recruiters ----------
+// Their open jobs with the requests waiting for an answer. Before "/:id" routes
+jobRoutes.get("/mine", recruiters, jobController.listMyJobs);
+
 jobRoutes.post("/", recruiters, middleware.validateJoi(createJobSchema), jobController.createJob);
 
 export default jobRoutes;

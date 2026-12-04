@@ -1,8 +1,9 @@
 import db from "./db.js";
 import common from "./common.js";
 import constant from "./constant.js";
+import mail from "./mail.js";
 
-const { OTP_EXPIRY_MINUTES, OTP_RESEND_SECONDS, OTP_MAX_PER_HOUR, OTP_MAX_ATTEMPTS } = constant;
+const { OTP_EXPIRY_MINUTES, OTP_RESEND_SECONDS, OTP_MAX_PER_HOUR, OTP_MAX_ATTEMPTS, DEV_OTP } = constant;
 
 // One-time codes: the SMS code at sign-up and the email code for a recruiter's work email.
 // target_hash = common.hashTarget(the phone number / email): where the code went is never stored as text.
@@ -10,7 +11,8 @@ const { OTP_EXPIRY_MINUTES, OTP_RESEND_SECONDS, OTP_MAX_PER_HOUR, OTP_MAX_ATTEMP
 const otp = {
     // Makes a new code for this target, within the limits: one every OTP_RESEND_SECONDS and OTP_MAX_PER_HOUR an hour
     // (nobody can flood a phone / mailbox or run up the SMS bill).
-    // Returns { code, otpId }, or { errorKey, data } when a limit is reached
+    // Returns { code, otpId, isDemo }, or { errorKey, data } when a limit is reached.
+    // isDemo = the code is the fixed test code (constant.DEV_OTP) and nothing is really sent
     async create({ target_hash, purpose, user_id = null, ip = null }) {
         const recent = await db.query(
             `SELECT COUNT(*) AS sent_last_hour,
@@ -28,14 +30,27 @@ const otp = {
             return { errorKey: "rest_otp_limit_reached" };
         }
 
-        const code = common.generateOtp();
+        // An email code that is really emailed (MAIL_ENABLED=true outside production) is random; others are 123456 in development
+        const reallySent = constant.EMAIL_OTP_PURPOSES.includes(purpose) && mail.isMailEnabled();
+        const isDemo = process.env.NODE_ENV !== "production" && !reallySent;
+        const code = common.generateOtp(reallySent);
         const saved = await db.query(
             `INSERT INTO otp_codes (target_hash, purpose, user_id, otp_hash, expires_at, request_ip)
              VALUES ($1, $2, $3, $4, NOW() + make_interval(mins => $5::int), $6)
              RETURNING id`,
             [target_hash, purpose, user_id, common.hashOtp(code), OTP_EXPIRY_MINUTES, ip],
         );
-        return { code, otpId: saved.rows[0].id };
+        return { code, otpId: saved.rows[0].id, isDemo };
+    },
+
+    // What a "code sent" answer tells the app. created = what create() returned. demo_code is sent only for the fixed
+    // test code, so the app can show it to testers; never in production, and never for a code that is really sent
+    sentData(created) {
+        const data = { expires_in_seconds: OTP_EXPIRY_MINUTES * 60, resend_after_seconds: OTP_RESEND_SECONDS };
+        if (created.isDemo && process.env.NODE_ENV !== "production") {
+            data.demo_code = DEV_OTP;
+        }
+        return data;
     },
 
     // Checks a code against the newest one for this target and purpose (and this user, for codes asked for while

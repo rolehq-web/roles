@@ -1,0 +1,19 @@
+import type { Metadata } from 'next';
+import { ROUTES } from '@/constants/routes';
+import { StepsScreen } from '@/features/onboarding/components/StepsScreen';
+
+export const metadata: Metadata = { title: 'Verify: intern' };
+
+export default function InternPage() {
+  return (
+    <StepsScreen
+      back={ROUTES.candidateType}
+      eyebrow="Intern"
+      title={<em className="c">Intern</em>}
+      steps={[
+        { k: 'i1', title: 'Identity match', sub: 'Through DigiLocker', btn: 'Start' },
+        { k: 'i3', title: 'Resume', sub: 'Upload your resume', btn: 'Upload' },
+      ]}
+    />
+  );
+}
