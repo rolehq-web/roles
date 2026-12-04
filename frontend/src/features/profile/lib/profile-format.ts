@@ -69,3 +69,33 @@ export function experienceMonths(exp: ProfileExperience[]): number | null {
 export const keepExperience = (e: ProfileExperience) => !!((e.title || '').trim() || (e.company || '').trim());
 export const keepEducation = (e: ProfileEducation) => !!((e.degree || '').trim() || (e.institution || '').trim());
 export const keepCertification = (c: ProfileCertification) => !!(c.name || '').trim();
+
+/** The parts of a card that are still empty, as labels ("Headline", "Work experience"…): what the build couldn't find
+ *  in the documents, so the job seeker is asked for it by hand. Strengths and growth areas are never in a resume. */
+export const MISSING_LABELS = {
+  headline: 'Headline',
+  city: 'City',
+  skills: 'Skills',
+  about: 'About you',
+  experience: 'Work experience',
+  education: 'Education',
+} as const;
+export type MissingKey = keyof typeof MISSING_LABELS;
+
+export function missingFields(p: {
+  headline?: string | null;
+  city?: string | null;
+  about?: string | null;
+  skills: string[] | string;
+  experience: unknown[];
+  education: unknown[];
+}): MissingKey[] {
+  const out: MissingKey[] = [];
+  if (!(p.headline || '').trim()) out.push('headline');
+  if (!(p.city || '').trim()) out.push('city');
+  if (!(Array.isArray(p.skills) ? p.skills.length : p.skills.trim())) out.push('skills');
+  if (!(p.about || '').trim()) out.push('about');
+  if (!p.experience.length) out.push('experience');
+  if (!p.education.length) out.push('education');
+  return out;
+}

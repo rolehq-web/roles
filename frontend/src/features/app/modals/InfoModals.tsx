@@ -3,8 +3,15 @@
 import { CoinIcon, Icon } from '@/components/ui/Icon';
 import { COMPANY_CREDIT_BREAKDOWN, COMPANY_CREDITS, FIT_FACTORS, PROJECTS, REP_TIERS } from '@/constants/demo-data';
 import { useRole } from '@/store/session-store';
-import { closeModal, toast } from '@/store/ui-store';
-import { useApp, findProfile, deckOf, isCompany } from '@/store/app-store';
+import { closeModal, openModal, toast } from '@/store/ui-store';
+import { useState } from 'react';
+import { TextAreaField } from '@/components/ui/Field';
+import { reportService, type ReportReason } from '@/services/report.service';
+import { errMsg } from '@/services/api-client';
+import { splitDescription } from '@/features/matching/lib/cards';
+import { expText, JOB_TYPE, payText } from '@/features/jobs/lib/job-utils';
+import type { Profile } from '@/constants/demo-data';
+import { useApp, findProfile, deckOf, isCompany, NOBODY } from '@/store/app-store';
 import { MY_RECRUITER_CREDITS, repTier } from '../lib/reputation';
 import { RequestActions } from '@/features/profile/components/ProfileParts';
 import type { ModalProps } from '@/components/modals/ModalRoot';
@@ -94,7 +101,7 @@ export function RulesModal() {
 
 export function BadgeModal({ arg }: ModalProps) {
   const role = useRole();
-  const c = useApp((s) => findProfile(s, String(arg ?? '')) || s.companies[0]);
+  const c = useApp((s) => findProfile(s, String(arg ?? '')) || NOBODY);
   const n = COMPANY_CREDITS[c.id] ?? 0;
   const t = repTier(n);
   const b = COMPANY_CREDIT_BREAKDOWN[c.id] || [1, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -162,29 +169,37 @@ export function BadgeModal({ arg }: ModalProps) {
 
 export function FitModal({ arg }: ModalProps) {
   const role = useRole();
-  const x = useApp((s) => findProfile(s, String(arg ?? '')) || deckOf(s, role)[0] || s.companies[0]);
+  const x = useApp((s) => findProfile(s, String(arg ?? '')) || deckOf(s, role)[0] || NOBODY);
   return (
     <>
       <h2>
         Why <em>{x.fit}%</em>
       </h2>
-      <div className="ss">{x.name} fits on 4 of 6 checks fully and 2 in part. Every point comes from details both sides shared.</div>
-      {FIT_FACTORS.map(([label, max]) => {
-        const got = Math.round((max * x.fit) / 100);
+      {(() => {
+        // Backend cards carry the real checks; anything else falls back to the sample split
+        const parts = x.live?.card.fit.parts.map((p) => [p.label, p.max, p.got] as const) || FIT_FACTORS.map(([label, max]) => [label, max, Math.round((max * x.fit) / 100)] as const);
+        const full = parts.filter(([, max, got]) => got >= max).length;
         return (
-          <div className="mt12" key={label}>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span>{label}</span>
-              <b>
-                {got} of {max}
-              </b>
+          <>
+            <div className="ss">
+              {x.name} fits on {full} of {parts.length} checks fully{parts.length - full ? ' and ' + (parts.length - full) + ' in part' : ''}. Every point comes from details both sides shared.
             </div>
-            <div className="bar mt4">
-              <i style={{ width: Math.round((got / max) * 100) + '%' }} />
-            </div>
-          </div>
+            {parts.map(([label, max, got]) => (
+              <div className="mt12" key={label}>
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <span>{label}</span>
+                  <b>
+                    {got} of {max}
+                  </b>
+                </div>
+                <div className="bar mt4">
+                  <i style={{ width: Math.round((got / max) * 100) + '%' }} />
+                </div>
+              </div>
+            ))}
+          </>
         );
-      })}
+      })()}
       <div className="note mt16" style={{ background: 'var(--clay-tint)', color: 'var(--clay)' }}>
         This score is a guide and can be wrong. It ranks people and never rejects anyone. Disability, gender and date of birth are never part of it. Do not use it as the only basis for a hiring decision.
       </div>
@@ -196,14 +211,70 @@ export function FitModal({ arg }: ModalProps) {
 }
 
 /** A job description of the company being viewed. */
-export function JdModal() {
+/** Details of a backend job card (arg = its card id): what it covers, what is expected, and the request buttons. */
+function LiveJd({ x }: { x: Profile }) {
+  const role = useRole();
+  const matched = useApp((s) => s.matched[role].indexOf(x.id) >= 0);
+  const openChat = useApp((s) => s.openChat);
+  const card = x.live!.card;
+  if (card.kind !== 'job') return null;
+  const j = card.job;
+  const { covers, expected } = splitDescription(j.description);
+  const meta = [JOB_TYPE[j.job_type], j.location, x.stats[1]?.[1]?.split(' · ')[1], payText(j as never), expText(j)].filter(Boolean).join(' · ');
+  return (
+    <>
+      <h2>{j.title}</h2>
+      <div className="ss">
+        {j.company_name} · {meta}
+      </div>
+      <div className="lbl">What the rôle covers</div>
+      <p style={{ whiteSpace: 'pre-line' }}>{covers || 'The recruiter has not written a description yet.'}</p>
+      {expected && (
+        <>
+          <div className="lbl">What is expected</div>
+          <p style={{ whiteSpace: 'pre-line' }}>{expected}</p>
+        </>
+      )}
+      {matched ? (
+        <button
+          className="btn clay full mt20"
+          onClick={() => {
+            closeModal();
+            openChat(x.id);
+          }}
+        >
+          Open chat
+        </button>
+      ) : (
+        role === 'candidate' && <RequestActions id={x.id} className="mt20" full />
+      )}
+      <button className="btn line full mt8" onClick={closeModal}>
+        Close
+      </button>
+      <div className="mt12" style={{ textAlign: 'center' }}>
+        <button className="link" style={{ fontSize: 13 }} onClick={() => openModal('report', x.id)}>
+          Report this account
+        </button>
+      </div>
+    </>
+  );
+}
+
+export function JdModal({ arg }: ModalProps) {
+  const live = useApp((s) => findProfile(s, String(arg ?? '')));
+  if (live?.live?.kind === 'job') return <LiveJd x={live} />;
+  return <DemoJd />;
+}
+
+/** A job of the sample company profile (no backend). */
+function DemoJd() {
   const role = useRole();
   const j = useApp((s) => s.roles[s.jd]);
   const pid = useApp((s) => s.pid);
   const peer = useApp((s) => s.peer);
   const co = useApp((s) => {
     const p = findProfile(s, pid);
-    return p && isCompany(s, p) ? p : s.companies[0];
+    return p && isCompany(s, p) ? p : NOBODY;
   });
   const ghost = useApp((s) => s.ghostE) && co.id === 'meraki';
   const sameKind = !!peer && peer === co.id && role === 'employer';
@@ -266,28 +337,68 @@ export function CaseModal({ arg }: ModalProps) {
   );
 }
 
-export function ReportModal() {
+const REPORT_REASONS: Array<[ReportReason, string]> = [
+  ['fee', 'Asked for money or a fee'],
+  ['fake', 'Profile or company seems fake'],
+  ['abuse', 'Abusive or inappropriate behaviour'],
+  ['other', 'Something else'],
+];
+
+/** "Report this account". arg = the card it came from (a job → its recruiter, or a job seeker); none from Help. */
+export function ReportModal({ arg }: ModalProps) {
+  const x = useApp((s) => findProfile(s, String(arg ?? '')));
+  const [other, setOther] = useState(false);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const send = async (reason: ReportReason) => {
+    const live = x?.live;
+    setBusy(true);
+    const j = await reportService.send({
+      reason,
+      note: note.trim() || undefined,
+      ...(live?.kind === 'job' ? { job_id: live.jobId } : live?.candidateId ? { candidate_id: live.candidateId } : {}),
+    });
+    setBusy(false);
+    if (j.code !== 1) return toast(errMsg(j));
+    closeModal();
+    toast('Reported.', 'Thanks. Our team reviews every report.');
+  };
   return (
     <>
       <h2>
         Report this <em>account</em>
       </h2>
-      <div className="ss">Tell us what happened. Our team reviews every report.</div>
-      {['Asked for money or a fee', 'Profile or company seems fake', 'Abusive or inappropriate behaviour', 'Something else'].map((o) => (
-        <button
-          key={o}
-          className="opt"
-          style={{ background: '#fff', padding: '16px 20px', marginBottom: 10 }}
-          onClick={() => {
-            closeModal();
-            toast('Reported. This account is frozen for 24 hours.', 'Our team reviews it within that time.');
-          }}
-        >
-          <div className="t" style={{ fontSize: 15 }}>
-            {o}
+      <div className="ss">
+        Tell us what happened. Our team reviews every report.
+        {x?.live && <> You are reporting <b>{x.name}</b>.</>}
+      </div>
+      {other ? (
+        <>
+          <TextAreaField label="What happened?" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="A few words help our team act faster." />
+          <div className="row" style={{ gap: 10 }}>
+            <button className="btn clay grow" disabled={busy} onClick={() => void send('other')}>
+              {busy ? 'Sending…' : 'Send report'}
+            </button>
+            <button className="btn line" onClick={() => setOther(false)}>
+              Back
+            </button>
           </div>
-        </button>
-      ))}
+        </>
+      ) : (
+        REPORT_REASONS.map(([key, label]) => (
+          <button
+            key={key}
+            className="opt"
+            disabled={busy}
+            style={{ background: '#fff', padding: '16px 20px', marginBottom: 10 }}
+            onClick={() => (key === 'other' ? setOther(true) : void send(key))}
+          >
+            <div className="t" style={{ fontSize: 15 }}>
+              {label}
+            </div>
+          </button>
+        ))
+      )}
     </>
   );
 }

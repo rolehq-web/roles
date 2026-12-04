@@ -100,6 +100,48 @@ const gu = {
 	rest_profile_no_resume_found: "અમને તમારા દસ્તાવેજોમાં રેઝ્યૂમે મળ્યું નથી. કૃપા કરીને તમારું કાર્ડ જાતે ભરો",
 	rest_profile_build_failed: "અમે હમણાં તમારું કાર્ડ બનાવી શક્યા નથી. કૃપા કરીને ફરી પ્રયાસ કરો, અથવા તે જાતે ભરો",
 	rest_profile_not_allowed: "પ્રોફાઇલ બનાવતા પહેલા કૃપા કરીને તમારી ચકાસણી પૂર્ણ કરો",
+	rest_profile_file_uploaded: "ફાઇલ અપલોડ થઈ",
+	rest_profile_file_not_found: "ફાઇલ મળી નથી",
+
+	// Resumes and Settings
+	rest_resume_uploaded: "રિઝ્યુમે અપલોડ થયો. હવે આ તમારો ડિફૉલ્ટ છે",
+	rest_resume_default_set: "ડિફૉલ્ટ રિઝ્યુમે બદલાયો",
+	rest_resume_deleted: "રિઝ્યુમે કાઢી નાખ્યો",
+	rest_resume_not_found: "રિઝ્યુમે મળ્યો નથી",
+	rest_resume_limit: "તમે 10 સુધી રિઝ્યુમે રાખી શકો છો. નવો અપલોડ કરવા એક કાઢી નાખો",
+	rest_resume_duplicate: "આ ફાઇલ તમે પહેલેથી સાચવી છે",
+	rest_resume_upload_unavailable: "રિઝ્યુમે અપલોડ હજી ચાલુ નથી. કૃપા કરીને પછી પ્રયત્ન કરો",
+	rest_resume_upload_invalid: "અમે આ અપલોડની પુષ્ટિ કરી શક્યા નહીં. કૃપા કરીને ફાઇલ ફરીથી અપલોડ કરો",
+	rest_ghost_mode_on: "ઘોસ્ટ મોડ ચાલુ છે",
+	rest_ghost_mode_off: "ઘોસ્ટ મોડ બંધ છે",
+
+	// Matching (Discover, requests, matches)
+	rest_match_job_not_found: "આ જોબ હવે ખુલ્લી નથી",
+	rest_match_candidate_not_found: "આ પ્રોફાઇલ હવે ઉપલબ્ધ નથી",
+	rest_match_profile_required: "રિક્વેસ્ટ મોકલતા પહેલાં તમારું પ્રોફાઇલ કાર્ડ પ્રકાશિત કરો",
+	rest_request_sent: "રિક્વેસ્ટ મોકલાઈ",
+	rest_request_already_sent: "તમે આ જોબ માટે પહેલેથી રિક્વેસ્ટ મોકલી છે",
+	rest_request_declined_before: "આ રિક્વેસ્ટ પહેલાં ના પાડવામાં આવી હતી",
+	rest_match_exists: "આ જોબ માટે તમારો પહેલેથી મેચ થઈ ગયો છે",
+	rest_matched: "મેચ થઈ ગયો",
+	rest_request_not_found: "રિક્વેસ્ટ મળી નથી",
+	rest_request_expired: "આ રિક્વેસ્ટની મુદત પૂરી થઈ ગઈ",
+	rest_request_declined: "રિક્વેસ્ટ ના પાડી",
+	rest_swipe_passed: "છોડી દીધું",
+	rest_pass_undone: "તમારા ડેકમાં પાછું આવ્યું",
+	rest_match_not_found: "મળ્યું નથી",
+	rest_match_no_resume: "આ જોબ સીકરનો હજી કોઈ રિઝ્યુમે નથી",
+
+	// Chat
+	rest_chat_not_found: "ચેટ મળી નથી",
+	rest_chat_closed: "આ ચેટ બંધ છે",
+	rest_chat_sent: "મોકલ્યું",
+	rest_chat_resume_candidates: "ફક્ત જોબ સીકર રિઝ્યુમે મોકલી શકે છે",
+
+	// Reports
+	rest_report_saved: "આભાર. અમારી ટીમ દરેક રિપોર્ટ તપાસે છે",
+	rest_report_target_not_found: "આ એકાઉન્ટ મળ્યું નથી",
+	rest_report_self: "તમે પોતાને રિપોર્ટ કરી શકતા નથી",
 
 	// Sign-up email code, password reset, account (change email / phone, delete)
 	rest_signup_email_code_sent: "કોડ તમારા ઈમેલ પર મોકલવામાં આવ્યો",

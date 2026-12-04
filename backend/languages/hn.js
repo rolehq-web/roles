@@ -100,6 +100,48 @@ const hi = {
 	rest_profile_no_resume_found: "हमें आपके दस्तावेज़ों में रिज़्यूमे नहीं मिला। कृपया अपना कार्ड स्वयं भरें",
 	rest_profile_build_failed: "हम अभी आपका कार्ड नहीं बना सके। कृपया फिर से प्रयास करें, या इसे स्वयं भरें",
 	rest_profile_not_allowed: "प्रोफ़ाइल बनाने से पहले कृपया अपना सत्यापन पूरा करें",
+	rest_profile_file_uploaded: "फ़ाइल अपलोड हो गई",
+	rest_profile_file_not_found: "फ़ाइल नहीं मिली",
+
+	// Resumes and Settings
+	rest_resume_uploaded: "रिज़्यूमे अपलोड हो गया। अब यही आपका डिफ़ॉल्ट है",
+	rest_resume_default_set: "डिफ़ॉल्ट रिज़्यूमे बदल गया",
+	rest_resume_deleted: "रिज़्यूमे हटा दिया गया",
+	rest_resume_not_found: "रिज़्यूमे नहीं मिला",
+	rest_resume_limit: "आप 10 तक रिज़्यूमे रख सकते हैं। नया अपलोड करने के लिए एक हटाएँ",
+	rest_resume_duplicate: "यह फ़ाइल आप पहले ही सहेज चुके हैं",
+	rest_resume_upload_unavailable: "रिज़्यूमे अपलोड अभी चालू नहीं है। कृपया बाद में कोशिश करें",
+	rest_resume_upload_invalid: "हम इस अपलोड की पुष्टि नहीं कर सके। कृपया फ़ाइल फिर से अपलोड करें",
+	rest_ghost_mode_on: "घोस्ट मोड चालू है",
+	rest_ghost_mode_off: "घोस्ट मोड बंद है",
+
+	// Matching (Discover, requests, matches)
+	rest_match_job_not_found: "यह जॉब अब खुली नहीं है",
+	rest_match_candidate_not_found: "यह प्रोफ़ाइल अब उपलब्ध नहीं है",
+	rest_match_profile_required: "रिक्वेस्ट भेजने से पहले अपना प्रोफ़ाइल कार्ड प्रकाशित करें",
+	rest_request_sent: "रिक्वेस्ट भेज दी गई",
+	rest_request_already_sent: "आप इस जॉब के लिए पहले ही रिक्वेस्ट भेज चुके हैं",
+	rest_request_declined_before: "यह रिक्वेस्ट पहले मना की जा चुकी है",
+	rest_match_exists: "इस जॉब के लिए आपका पहले ही मैच हो चुका है",
+	rest_matched: "मैच हो गया",
+	rest_request_not_found: "रिक्वेस्ट नहीं मिली",
+	rest_request_expired: "इस रिक्वेस्ट की समय सीमा खत्म हो गई",
+	rest_request_declined: "रिक्वेस्ट मना कर दी गई",
+	rest_swipe_passed: "छोड़ दिया",
+	rest_pass_undone: "आपके डेक में वापस आ गया",
+	rest_match_not_found: "नहीं मिला",
+	rest_match_no_resume: "इस जॉब सीकर का अभी कोई रिज़्यूमे नहीं है",
+
+	// Chat
+	rest_chat_not_found: "चैट नहीं मिली",
+	rest_chat_closed: "यह चैट बंद है",
+	rest_chat_sent: "भेज दिया",
+	rest_chat_resume_candidates: "केवल जॉब सीकर रिज़्यूमे भेज सकते हैं",
+
+	// Reports
+	rest_report_saved: "धन्यवाद। हमारी टीम हर रिपोर्ट की जाँच करती है",
+	rest_report_target_not_found: "यह अकाउंट नहीं मिला",
+	rest_report_self: "आप खुद को रिपोर्ट नहीं कर सकते",
 
 	// Sign-up email code, password reset, account (change email / phone, delete)
 	rest_signup_email_code_sent: "कोड आपके ईमेल पर भेजा गया",

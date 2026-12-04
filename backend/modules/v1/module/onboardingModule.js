@@ -1,5 +1,3 @@
-import fs from "fs";
-import path from "path";
 import crypto from "crypto";
 import dns from "dns";
 import net from "net";
@@ -13,7 +11,7 @@ import { startProfileBuild } from "../../../config/profileBuilder.js";
 
 const {
     ROLES, ONBOARDING_STEP, EDITABLE_STEPS, VERIFYING_STEPS, TYPE_CHANGE_STEPS, TYPE_STEPS, UPLOAD_STEPS, STEP_STATUS, BUSINESS_TYPES,
-    FOUNDER_STAGE_LIMITS, FREE_MAIL_DOMAINS, FILE_SIGNATURES, DOCUMENT_DIR, OTP_PURPOSE, DB_ERROR,
+    FOUNDER_STAGE_LIMITS, FREE_MAIL_DOMAINS, OTP_PURPOSE, DB_ERROR,
 } = constant;
 
 // Steps where the user may press Submit
@@ -230,45 +228,7 @@ const dropSteps = async (client, stepIds) => {
     return docs.rows.map((row) => row.stored_name);
 };
 
-// ---------- Helpers: files ----------
-
-// The real type of an uploaded file, from its first bytes (not its name), or null when the name and the bytes
-// don't agree: a renamed file (e.g. script.exe → cv.pdf) is refused
-const fileTypeOf = (file) => {
-    let ext = path.extname(file.originalname).slice(1).toLowerCase();
-    if (ext === "jpeg") {
-        ext = "jpg";
-    }
-    const signature = FILE_SIGNATURES[ext];
-    if (!signature) {
-        return null;
-    }
-    const start = file.buffer.subarray(0, signature.length / 2).toString("hex");
-    return start === signature ? ext : null;
-};
-
-// The uploaded name, shown back to the user only: no folders, no control characters, at most 256 characters
-const cleanFileName = (name) => path.basename(name).replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 256) || "file";
-
-// Saves one file encrypted under DOCUMENT_DIR/<user id>/<random>.bin and returns that name
-const saveEncryptedFile = async (userId, buffer) => {
-    const stored_name = `${userId}/${crypto.randomUUID()}.bin`;
-    const fullPath = path.join(DOCUMENT_DIR, stored_name);
-    await fs.promises.mkdir(path.dirname(fullPath), { recursive: true });
-    await fs.promises.writeFile(fullPath, common.encryptFile(buffer), { flag: "wx" });
-    return stored_name;
-};
-
-// Removes saved files (replaced documents, or the files of a request that failed). A missing file is fine
-const removeFiles = async (storedNames) => {
-    for (const name of storedNames) {
-        try {
-            await fs.promises.unlink(path.join(DOCUMENT_DIR, name));
-        } catch (error) {
-            if (error.code !== "ENOENT") console.error("Error deleting document:", error.message);
-        }
-    }
-};
+// Files: common.fileTypeOf / cleanFileName / saveEncryptedFile / removeFiles (shared with the Resumes APIs)
 
 // ---------- Helpers: company domain and work email ----------
 
@@ -345,8 +305,8 @@ const onboardingModule = {
             // Check every file before saving any
             const checked = [];
             for (const file of files) {
-                const name = cleanFileName(file.originalname);
-                const file_type = fileTypeOf(file);
+                const name = common.cleanFileName(file.originalname);
+                const file_type = common.fileTypeOf(file);
                 if (!file_type || !rule.types.includes(file_type)) {
                     return middleware.sendError(res, "rest_file_type_not_allowed", { file: name, allowed_types: rule.types });
                 }
@@ -402,7 +362,7 @@ const onboardingModule = {
                 replacedFiles = old.rows.map((row) => row.stored_name);
 
                 for (const c of checked) {
-                    const stored_name = await saveEncryptedFile(userId, c.file.buffer);
+                    const stored_name = await common.saveEncryptedFile(userId, c.file.buffer);
                     writtenFiles.push(stored_name);
                     await client.query(
                         `INSERT INTO verification_documents (user_id, step_id, original_name, stored_name, file_type, size_bytes, sha256)
@@ -418,13 +378,13 @@ const onboardingModule = {
             });
 
             if (errorKey) {
-                await removeFiles(writtenFiles);
+                await common.removeFiles(writtenFiles);
                 return middleware.sendError(res, errorKey);
             }
-            await removeFiles(replacedFiles);
+            await common.removeFiles(replacedFiles);
             return middleware.sendSuccess(res, "rest_documents_uploaded", await buildStatus(userId));
         } catch (error) {
-            await removeFiles(writtenFiles);
+            await common.removeFiles(writtenFiles);
             // The same file sent in two requests at the same moment: the unique index stops the second one
             if (error.code === DB_ERROR.UNIQUE_VIOLATION && error.constraint === "uq_verification_documents_file") {
                 return middleware.sendError(res, "rest_file_used_for_other_step");
@@ -467,7 +427,7 @@ const onboardingModule = {
             if (errorKey) {
                 return middleware.sendError(res, errorKey);
             }
-            await removeFiles(removedFiles);
+            await common.removeFiles(removedFiles);
             return middleware.sendSuccess(res, "rest_onboarding_saved", await buildStatus(userId));
         } catch (error) {
             return middleware.sendServerError(res, "onboardingModule.selectType", error);

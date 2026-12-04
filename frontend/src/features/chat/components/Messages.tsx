@@ -1,11 +1,13 @@
 'use client';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ROUTES } from '@/constants/routes';
 import { Icon } from '@/components/ui/Icon';
 import { fmtSize } from '@/lib/utils';
 import { useRole } from '@/store/session-store';
 import { openModal } from '@/store/ui-store';
-import { useApp, fmtDay, fmtDateTime, meetingAt, findProfile, TIMES, type Msg } from '@/store/app-store';
+import { useApp, fmtDay, fmtDateTime, meetingAt, findProfile, openChatFile, TIMES, type Msg } from '@/store/app-store';
+import { chatService } from '@/services/chat.service';
 
 const OK_STYLE = { background: 'var(--olive-tint)', color: 'var(--olive)' };
 
@@ -71,6 +73,44 @@ function MeetingConfirmed() {
   );
 }
 
+/** A file or shared resume from the backend: images load with the login token, the rest open on click. */
+function LiveAttachment({ m }: { m: Msg }) {
+  const [src, setSrc] = useState('');
+  const img = !!m.file?.img;
+  useEffect(() => {
+    if (!img || !m.matchId || !m.id) return;
+    let url = '';
+    let live = true;
+    void chatService.file(m.matchId, m.id).then((r) => {
+      if (!live) return;
+      if ('url' in r) setSrc(r.url);
+      else if ('blob' in r) setSrc((url = URL.createObjectURL(r.blob)));
+    });
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [img, m.matchId, m.id]);
+  return (
+    <div className={m.mine === false ? 'bub attb' : 'bub me attb'}>
+      {img ? (
+        <button className="attimg" onClick={() => void openChatFile(m)} aria-label={'Open ' + m.file?.name}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {src ? <img src={src} alt={m.file?.name} /> : <span className="muted">Loading image…</span>}
+        </button>
+      ) : (
+        <button className="attf" onClick={() => void openChatFile(m)}>
+          <Icon name={m.resume ? 'user' : 'file'} size={20} />
+          <span>
+            <b>{m.resume ? (m.mine ? 'Your resume' : 'Their resume') : m.file?.name}</b>
+            <small>{m.resume ? 'Default resume · Open' : fmtSize(m.file?.size || 0) + ' · Open'}</small>
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** One message in a chat thread. */
 export function Message({ m }: { m: Msg }) {
   const router = useRouter();
@@ -83,6 +123,7 @@ export function Message({ m }: { m: Msg }) {
   );
   switch (m.k) {
     case 'attf': {
+      if (m.id) return <LiveAttachment m={m} />;
       const a = m.file!;
       return (
         <div className="bub me attb">
@@ -186,7 +227,7 @@ export function lastPreview(msgs: Msg[] | undefined): string {
   if (lab[l.k]) return lab[l.k]!;
   if (l.k === 'hireai') return 'Congratulations. Studio Meraki has hired you.';
   if (l.k === 'confai') return (l.who || '') + ' has confirmed the rôle.';
-  if (l.k === 'attf') return l.file?.name || 'Attachment';
+  if (l.k === 'attf') return l.resume ? 'Resume shared' : l.file?.name || 'Attachment';
   if (l.k === 'att') return (l.text || '') + ' attached';
   if (l.k === 'mtgp') return 'Meeting options';
   if (l.k === 'mtgc') return 'Meeting confirmed';

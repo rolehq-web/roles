@@ -8,7 +8,7 @@ const { ONBOARDING_STEP, JOB_LIST_CACHE_SECONDS, JOB_LIST_CACHE_MAX_ENTRIES } = 
 
 // The job fields anyone may see (never the recruiter's name, email or mobile number)
 const JOB_COLUMNS = `j.id, j.title, j.company_name, j.location, j.job_type, j.work_mode, j.salary_min, j.salary_max,
-                     j.description, j.created_at AS posted_at`;
+                     j.experience_min, j.experience_max, j.description, j.created_at AS posted_at`;
 
 // Listed jobs only: open, not deleted, and posted by a recruiter who isn't blocked or deleted
 const LISTED_JOBS = `FROM jobs j
@@ -63,12 +63,12 @@ const sendVerificationRequired = async (res, user) =>
     middleware.sendError(res, "rest_verification_required", await loadResumePoint(user));
 
 const jobModule = {
-    // Guest listing (home page and jobs page, no login needed). Filters: see listJobsSchema. Newest first, or
-    // highest salary first (sort = salary). One query returns the page and the total (COUNT(*) OVER())
+    // Guest listing (home page and jobs page, no login needed). Filters: see listJobsSchema. Newest first,
+    // highest salary first (sort = salary) or least experience first (sort = experience). One query returns the page and the total (COUNT(*) OVER())
     async listJobs(request, res) {
         try {
             const { page, limit, search, location, company, job_type, exclude_job_type, work_mode,
-                salary_min, salary_max, ids, sort } = request;
+                salary_min, salary_max, experience_min, experience_max, ids, sort } = request;
 
             const data = await cached(`list:${JSON.stringify(request)}`, async () => {
                 const filters = [];
@@ -93,12 +93,21 @@ const jobModule = {
                 }
                 if (salary_min !== undefined) add("COALESCE(j.salary_max, j.salary_min) >= ?", salary_min);
                 if (salary_max !== undefined) add("COALESCE(j.salary_min, j.salary_max) <= ?", salary_max);
+                // Experience works the same way; a job that doesn't state it is left out
+                if (experience_min !== undefined || experience_max !== undefined) {
+                    filters.push("COALESCE(j.experience_min, j.experience_max) IS NOT NULL");
+                }
+                if (experience_min !== undefined) add("COALESCE(j.experience_max, j.experience_min) >= ?", experience_min);
+                if (experience_max !== undefined) add("COALESCE(j.experience_min, j.experience_max) <= ?", experience_max);
                 if (ids) add("j.id = ANY(?::bigint[])", ids.split(",").map(Number));
                 const where = filters.map((filter) => ` AND ${filter}`).join("");
 
-                const order = sort === "salary"
-                    ? "COALESCE(j.salary_max, j.salary_min) DESC NULLS LAST, j.created_at DESC, j.id DESC"
-                    : "j.created_at DESC, j.id DESC";
+                const ORDERS = {
+                    salary: "COALESCE(j.salary_max, j.salary_min) DESC NULLS LAST, j.created_at DESC, j.id DESC",
+                    experience: "j.experience_min ASC NULLS LAST, j.experience_max ASC NULLS LAST, j.created_at DESC, j.id DESC",
+                    new: "j.created_at DESC, j.id DESC",
+                };
+                const order = ORDERS[sort] || ORDERS.new;
                 const result = await db.query(
                     `SELECT ${JOB_COLUMNS}, COUNT(*) OVER() AS total_count ${LISTED_JOBS}${where}
                      ORDER BY ${order}
@@ -206,11 +215,32 @@ const jobModule = {
         }
     },
 
+    // The recruiter's open jobs, newest first, with how many requests from job seekers wait for an answer
+    // (Discover's "Hiring for" picker and the folders on Requests)
+    async listMyJobs(request, res) {
+        const userId = request.loginUser.id;
+        try {
+            const result = await db.query(
+                `SELECT j.id, j.title, j.company_name, j.location, j.job_type, j.work_mode, j.salary_min, j.salary_max,
+                        j.experience_min, j.experience_max, j.description, j.created_at AS posted_at,
+                        (SELECT COUNT(*) FROM match_requests r WHERE r.job_id = j.id AND r.from_role = 'candidate'
+                            AND r.status = 'pending' AND r.expires_at > NOW()) AS pending_requests
+                 FROM jobs j WHERE j.employer_id = $1 AND j.is_active = 1 AND j.is_deleted = 0
+                 ORDER BY j.created_at DESC, j.id DESC`,
+                [userId],
+            );
+            return middleware.sendSuccess(res, "rest_keywords_success", { jobs: result.rows });
+        } catch (error) {
+            return middleware.sendServerError(res, "jobModule.listMyJobs", error);
+        }
+    },
+
     // Recruiter posts a job. Needs full access (Submit done → active), or a founder in the app (limited_access)
     // within the job listings of the stage reached (constant.FOUNDER_STAGE_LIMITS)
     async createJob(request, res) {
         const userId = request.loginUser.id;
-        const { title, company_name, location, job_type, work_mode, salary_min, salary_max, description } = request.body;
+        const { title, company_name, location, job_type, work_mode, salary_min, salary_max, experience_min, experience_max,
+            description } = request.body;
         const client = await db.connect();
         try {
             await client.query("BEGIN");
@@ -239,11 +269,13 @@ const jobModule = {
             }
 
             const result = await client.query(
-                `INSERT INTO jobs (employer_id, title, company_name, location, job_type, work_mode, salary_min, salary_max, description)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-                 RETURNING id, title, company_name, location, job_type, work_mode, salary_min, salary_max, description,
-                           created_at AS posted_at`,
-                [userId, title, company_name, location, job_type, work_mode, salary_min ?? null, salary_max ?? null, description],
+                `INSERT INTO jobs (employer_id, title, company_name, location, job_type, work_mode, salary_min, salary_max,
+                     experience_min, experience_max, description)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                 RETURNING id, title, company_name, location, job_type, work_mode, salary_min, salary_max,
+                           experience_min, experience_max, description, created_at AS posted_at`,
+                [userId, title, company_name, location, job_type, work_mode, salary_min ?? null, salary_max ?? null,
+                    experience_min ?? null, experience_max ?? null, description],
             );
             await client.query("COMMIT");
             clearJobListCache(); // the new job shows up in the guest list at once

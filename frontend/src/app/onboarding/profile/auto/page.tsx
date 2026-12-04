@@ -7,6 +7,7 @@ import { Field, TextAreaField } from '@/components/ui/Field';
 import { initials, prefersReducedMotion, sleep } from '@/lib/utils';
 import { navigate } from '@/lib/navigation';
 import { toast } from '@/store/ui-store';
+import { useSession } from '@/store/session-store';
 import { StepBar } from '@/features/onboarding/components/parts';
 import { refreshStatus } from '@/features/auth/actions';
 import { profileService } from '@/services/profile.service';
@@ -20,6 +21,7 @@ import {
   keepCertification,
   keepEducation,
   keepExperience,
+  missingFields,
 } from '@/features/profile/lib/profile-format';
 import type { ApiResponse, Profile, ProfileCertification, ProfileEducation, ProfileExperience, ProfileProject, ProfileState } from '@/types/api';
 
@@ -45,7 +47,8 @@ interface Draft {
 }
 
 const toDraft = (p: Profile): Draft => ({
-  full_name: p.full_name || '',
+  // no name in the documents: the account's name
+  full_name: p.full_name || useSession.getState().user?.full_name || '',
   headline: p.headline || '',
   city: p.city || '',
   about: p.about || '',
@@ -237,9 +240,10 @@ function CardEditor({ draft, onChange }: { draft: Draft; onChange: (d: Draft) =>
 function CardView({ draft, months }: { draft: Draft; months: number | null }) {
   const sub = [draft.headline, draft.city, fmtExperience(months)].filter(Boolean).join(' · ');
   const skills = skillList(draft.skills);
+  // each block rises in after the one before it (.bld .bsec in globals.css)
   return (
-    <>
-      <div className="row">
+    <div className="bcard">
+      <div className="row bsec">
         <div className="avatar round l" style={{ background: 'var(--clay)' }}>
           {initials(draft.full_name || '?')}
         </div>
@@ -249,7 +253,7 @@ function CardView({ draft, months }: { draft: Draft; months: number | null }) {
         </div>
       </div>
       {draft.experience.length > 0 && (
-        <>
+        <div className="bsec">
           <div className="lbl mt20">Experience</div>
           <p className="p-text mt4">
             {draft.experience.map((e, i) => (
@@ -261,11 +265,11 @@ function CardView({ draft, months }: { draft: Draft; months: number | null }) {
               </span>
             ))}
           </p>
-        </>
+        </div>
       )}
-      {draft.about.trim() && <p className="p-text mt16">{draft.about}</p>}
+      {draft.about.trim() && <p className="p-text mt16 bsec">{draft.about}</p>}
       {draft.education.length > 0 && (
-        <>
+        <div className="bsec">
           <div className="lbl mt16">Education</div>
           <p className="p-text mt4">
             {draft.education.map((e, i) => (
@@ -277,10 +281,10 @@ function CardView({ draft, months }: { draft: Draft; months: number | null }) {
               </span>
             ))}
           </p>
-        </>
+        </div>
       )}
       {draft.certifications.length > 0 && (
-        <>
+        <div className="bsec">
           <div className="lbl mt16">Certifications</div>
           <p className="p-text mt4">
             {draft.certifications.map((c, i) => (
@@ -291,10 +295,10 @@ function CardView({ draft, months }: { draft: Draft; months: number | null }) {
               </span>
             ))}
           </p>
-        </>
+        </div>
       )}
       {draft.projects.length > 0 && (
-        <>
+        <div className="bsec">
           <div className="lbl mt16">Projects</div>
           <p className="p-text mt4">
             {draft.projects.map((p, i) => (
@@ -305,10 +309,10 @@ function CardView({ draft, months }: { draft: Draft; months: number | null }) {
               </span>
             ))}
           </p>
-        </>
+        </div>
       )}
       {skills.length > 0 && (
-        <>
+        <div className="bsec">
           <div className="lbl mt16">Skills</div>
           <div className="tags mt8">
             {skills.map((s) => (
@@ -317,9 +321,36 @@ function CardView({ draft, months }: { draft: Draft; months: number | null }) {
               </span>
             ))}
           </div>
-        </>
+        </div>
       )}
-    </>
+    </div>
+  );
+}
+
+/** While the card is being built: a placeholder with shimmering lines where the card will appear. */
+function CardSkeleton() {
+  return (
+    <div className="cols c-eq mt24 bskel" style={{ alignItems: 'start' }} aria-hidden="true">
+      <div className="card">
+        <i className="sk" style={{ width: 150, height: 22, borderRadius: 11 }} />
+        <div className="row mt16">
+          <i className="sk" style={{ width: 64, height: 64, borderRadius: 32 }} />
+          <div className="grow">
+            <i className="sk" style={{ width: '60%', height: 22 }} />
+            <i className="sk mt8" style={{ width: '80%', height: 14 }} />
+          </div>
+        </div>
+        {[90, 70, 85, 50].map((w, i) => (
+          <i key={i} className="sk mt16" style={{ width: w + '%', height: 14 }} />
+        ))}
+      </div>
+      <div className="panel">
+        <i className="sk" style={{ width: '70%', height: 24 }} />
+        <i className="sk mt16" style={{ height: 44 }} />
+        <i className="sk mt16" style={{ height: 44 }} />
+        <i className="sk mt16" style={{ width: 210, height: 48, borderRadius: 24 }} />
+      </div>
+    </div>
   );
 }
 
@@ -338,6 +369,11 @@ export default function ProfileAutoPage() {
   const started = useRef(false);
   const alive = useRef(true);
   const ticker = useRef<ReturnType<typeof setInterval> | null>(null);
+  // the tick shown now, for the timers (state is stale inside them)
+  const stepRef = useRef(0);
+  useEffect(() => {
+    stepRef.current = step;
+  }, [step]);
 
   const stopTicks = () => {
     if (ticker.current) clearInterval(ticker.current);
@@ -350,9 +386,22 @@ export default function ProfileAutoPage() {
     setDraft(toDraft(p));
     setStrengths(p.strengths || '');
     setGrowth(p.growth_areas || '');
-    setStep(ITEMS.length);
-    if (animate && !prefersReducedMotion()) setTimeout(() => setPhase('ready'), 600);
-    else setPhase('ready');
+    if (!animate || prefersReducedMotion()) {
+      setStep(ITEMS.length);
+      setPhase('ready');
+      return;
+    }
+    // the rest of the checklist ticks off one by one, then the card builds in below it
+    setPhase('building');
+    let n = stepRef.current;
+    ticker.current = setInterval(() => {
+      n = Math.min(n + 1, ITEMS.length);
+      setStep(n);
+      if (n >= ITEMS.length) {
+        stopTicks();
+        setTimeout(() => alive.current && setPhase('ready'), 450);
+      }
+    }, 550);
   };
 
   const fail = (msg: string, retry = true) => {
@@ -420,7 +469,8 @@ export default function ProfileAutoPage() {
         await build(); // never built (e.g. verified before this feature)
         return;
       }
-      if (handle(j, false)) await poll();
+      // the card is usually built already (Submit started it): still play the checklist once, then show it
+      if (handle(j, true)) await poll();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -470,6 +520,12 @@ export default function ProfileAutoPage() {
 
   const ready = phase === 'ready' && draft && profile;
   const months = draft ? draftMonths(draft.experience) : null;
+  // what the documents didn't give: asked for by hand next to the card (fresh entries count once they have text)
+  const missing = draft
+    ? missingFields({ ...draft, experience: draft.experience.filter(keepExperience), education: draft.education.filter(keepEducation) }).filter(
+        (k) => !((k === 'experience' && draft.experience.length) || (k === 'education' && draft.education.length)),
+      )
+    : [];
 
   return (
     <div className="wrap" style={{ maxWidth: 1080 }}>
@@ -494,9 +550,9 @@ export default function ProfileAutoPage() {
       {phase !== 'error' && (
         <ul className="xl" aria-live="polite">
           {ITEMS.map((t, i) => (
-            <li key={t} className={i < step ? 'on' : ''}>
+            <li key={t} className={i < step ? 'on' : i === step && phase !== 'ready' ? 'cur' : ''}>
               <span className="ck">
-                <Icon name="check" size={14} />
+                {i < step ? <Icon name="check" size={14} /> : i === step && phase !== 'ready' ? <span className="ckspark">✦</span> : null}
                 {i < step && !prefersReducedMotion() && <Sparks />}
               </span>
               <span className="tx">{t}</span>
@@ -504,10 +560,13 @@ export default function ProfileAutoPage() {
           ))}
         </ul>
       )}
-      {phase === 'building' && (
-        <p className="sub mt8" style={{ fontSize: 14 }}>
-          This takes up to a minute. Keep this page open.
-        </p>
+      {(phase === 'building' || phase === 'loading') && (
+        <>
+          <p className="sub mt8" style={{ fontSize: 14 }}>
+            This takes up to a minute. Keep this page open.
+          </p>
+          <CardSkeleton />
+        </>
       )}
 
       {phase === 'error' && (
@@ -527,7 +586,7 @@ export default function ProfileAutoPage() {
       )}
 
       {ready && (
-        <div className="cols c-eq mt24" style={{ alignItems: 'start' }}>
+        <div className="cols c-eq mt24 bld" style={{ alignItems: 'start' }}>
           <div className="card">
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <span className="fromdoc">{profile.source === 'auto' ? 'From your documents' : 'Your card'}</span>
@@ -544,6 +603,46 @@ export default function ProfileAutoPage() {
             {profile.source === 'auto' && <div className="note mt20">Nothing was added, inferred, or embellished. You can edit any line.</div>}
           </div>
           <div className="panel">
+            {missing.length > 0 && (
+              <div style={{ marginBottom: 22 }}>
+                <div className="h-m">Not found in your documents</div>
+                <p className="sub mt4" style={{ marginBottom: 14 }}>
+                  Please add these by hand. Recruiters match on them.
+                </p>
+                {missing.includes('headline') && <Field className="miss" label="Headline" placeholder="Product Designer" value={draft.headline} onChange={(e) => setDraft({ ...draft, headline: e.target.value })} maxLength={128} />}
+                {missing.includes('city') && <Field className="miss" label="City" placeholder="Mumbai" value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} maxLength={64} />}
+                {missing.includes('skills') && <Field className="miss" label="Skills" placeholder="Separate skills with commas" value={draft.skills} onChange={(e) => setDraft({ ...draft, skills: e.target.value })} />}
+                {missing.includes('about') && <TextAreaField className="miss" label="About you" value={draft.about} onChange={(e) => setDraft({ ...draft, about: e.target.value })} maxLength={1024} />}
+                {(missing.includes('experience') || missing.includes('education')) && (
+                  <div className="row wrapr" style={{ gap: 10 }}>
+                    {missing.includes('experience') && (
+                      <button
+                        className="btn line sm"
+                        onClick={() => {
+                          setDraft({ ...draft, experience: [{ title: '', company: '', start: null, end: null, is_current: false }] });
+                          setEditing(true);
+                        }}
+                      >
+                        <Icon name="plus" size={15} />
+                        Add work experience
+                      </button>
+                    )}
+                    {missing.includes('education') && (
+                      <button
+                        className="btn line sm"
+                        onClick={() => {
+                          setDraft({ ...draft, education: [{ degree: '', field: '', institution: '', start_year: null, year: null }] });
+                          setEditing(true);
+                        }}
+                      >
+                        <Icon name="plus" size={15} />
+                        Add education
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="h-m">Two things a resume cannot tell us</div>
             <p className="sub mt4" style={{ marginBottom: 18 }}>
               Employers see these on your card, so write them yourself.

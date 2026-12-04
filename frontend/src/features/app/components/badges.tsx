@@ -66,6 +66,7 @@ export function Stats({ stats, wide, small }: { stats: Array<[string, string]>; 
 }
 
 export function StrengthsGrowth({ x, small }: { x: Profile; small?: boolean }) {
+  if (!x.strengths && !x.growth) return null;
   return (
     <div className="stats mt16">
       <div className="stat" style={{ background: 'var(--olive-tint)' }}>
@@ -73,7 +74,7 @@ export function StrengthsGrowth({ x, small }: { x: Profile; small?: boolean }) {
           Strengths
         </div>
         <div className="v" style={{ fontWeight: 500, ...(small ? { fontSize: 14 } : {}) }}>
-          {x.strengths}
+          {x.strengths || 'Not shared'}
         </div>
       </div>
       <div className="stat" style={{ background: '#F3E6E4' }}>
@@ -81,7 +82,7 @@ export function StrengthsGrowth({ x, small }: { x: Profile; small?: boolean }) {
           {small ? 'Growth areas' : 'Growth'}
         </div>
         <div className="v" style={{ fontWeight: 500, ...(small ? { fontSize: 14 } : {}) }}>
-          {x.growth}
+          {x.growth || 'Not shared'}
         </div>
       </div>
     </div>

@@ -3,7 +3,7 @@ import { memo } from 'react';
 import { Icon, Glyph } from '@/components/ui/Icon';
 import { openModal } from '@/store/ui-store';
 import { useJobs } from '../store';
-import type { Job } from '../lib/job-utils';
+import { modeText, placeText, type Job } from '../lib/job-utils';
 
 export function SaveJobButton({ jobKey }: { jobKey: string }) {
   const on = useJobs((s) => s.saved.indexOf(jobKey) >= 0);
@@ -60,12 +60,14 @@ export const JobCard = memo(function JobCard({ job: j }: { job: Job }) {
       <div className="jcm">
         <span>
           <Glyph name="location" />
-          {j.loc}, India
+          {placeText(j)}
         </span>
-        <span>
-          <Glyph name="laptop" />
-          {j.mode}
-        </span>
+        {modeText(j) && (
+          <span>
+            <Glyph name="laptop" />
+            {modeText(j)}
+          </span>
+        )}
       </div>
       {j.skills.length > 0 && (
         <div className="jcs">
@@ -112,9 +114,9 @@ export const JobRow = memo(function JobRow({ job: j, showApply, applied }: { job
         <div className="jcm">
           <span>
             <Glyph name="location" />
-            {j.loc}, India
+            {placeText(j)}
           </span>
-          <span>· {j.mode}</span>
+          {modeText(j) && <span>· {modeText(j)}</span>}
           <span>· {j.exp}</span>
           <span>· {j.pay}</span>
         </div>

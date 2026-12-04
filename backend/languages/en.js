@@ -100,6 +100,48 @@ const en = {
 	rest_profile_no_resume_found: "We couldn't find a resume in your documents. Please fill in your card yourself",
 	rest_profile_build_failed: "We couldn't build your card right now. Please try again, or fill it in yourself",
 	rest_profile_not_allowed: "Please complete your verification before you set up your profile",
+	rest_profile_file_uploaded: "File uploaded",
+	rest_profile_file_not_found: "File not found",
+
+	// Resumes and Settings
+	rest_resume_uploaded: "Resume uploaded. It is now your default",
+	rest_resume_default_set: "Default resume changed",
+	rest_resume_deleted: "Resume deleted",
+	rest_resume_not_found: "Resume not found",
+	rest_resume_limit: "You can keep up to 10 resumes. Delete one to upload another",
+	rest_resume_duplicate: "You have already saved this file",
+	rest_resume_upload_unavailable: "Uploading resumes is not set up yet. Please try again later",
+	rest_resume_upload_invalid: "We couldn't confirm this upload. Please upload the file again",
+	rest_ghost_mode_on: "Ghost mode is on",
+	rest_ghost_mode_off: "Ghost mode is off",
+
+	// Matching (Discover, requests, matches)
+	rest_match_job_not_found: "This job is no longer open",
+	rest_match_candidate_not_found: "This profile is no longer available",
+	rest_match_profile_required: "Publish your profile card before you send a request",
+	rest_request_sent: "Request sent",
+	rest_request_already_sent: "You have already sent a request for this job",
+	rest_request_declined_before: "This request was declined before",
+	rest_match_exists: "You have already matched for this job",
+	rest_matched: "It's a match",
+	rest_request_not_found: "Request not found",
+	rest_request_expired: "This request has expired",
+	rest_request_declined: "Request declined",
+	rest_swipe_passed: "Passed",
+	rest_pass_undone: "Restored to your deck",
+	rest_match_not_found: "Not found",
+	rest_match_no_resume: "This job seeker has no resume yet",
+
+	// Chat
+	rest_chat_not_found: "Chat not found",
+	rest_chat_closed: "This chat is closed",
+	rest_chat_sent: "Sent",
+	rest_chat_resume_candidates: "Only job seekers can share a resume",
+
+	// Reports
+	rest_report_saved: "Thanks. Our team reviews every report",
+	rest_report_target_not_found: "This account was not found",
+	rest_report_self: "You can't report yourself",
 
 	// Sign-up email code, password reset, account (change email / phone, delete)
 	rest_signup_email_code_sent: "Code sent to your email",

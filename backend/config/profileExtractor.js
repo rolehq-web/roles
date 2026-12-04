@@ -439,6 +439,9 @@ const cleanLink = (value) => {
     }
 };
 
+// A file id from the app (POST /profile/files), or null. Whether it is the user's own is checked on save
+const cleanFileId = (value) => (Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null);
+
 // Cuts every field to what the database and the card hold
 export const cleanProfile = (raw) => {
     const experience = (Array.isArray(raw.experience) ? raw.experience : [])
@@ -448,6 +451,7 @@ export const cleanProfile = (raw) => {
             start: cleanMonth(e.start),
             end: e.is_current ? null : cleanMonth(e.end),
             is_current: Boolean(e.is_current),
+            proof_file_id: cleanFileId(e.proof_file_id),
         }))
         .filter((e) => e.title || e.company)
         .slice(0, PROFILE_LIMITS.EXPERIENCE);
@@ -462,6 +466,7 @@ export const cleanProfile = (raw) => {
                 institution: cleanText(e.institution, PROFILE_LIMITS.TEXT),
                 start_year: startYear !== null && (year === null || startYear <= year) ? startYear : null,
                 year,
+                proof_file_id: cleanFileId(e.proof_file_id),
             };
         })
         .filter((e) => e.degree || e.institution)
@@ -472,6 +477,7 @@ export const cleanProfile = (raw) => {
             name: cleanText(c.name, PROFILE_LIMITS.TEXT),
             issuer: cleanText(c.issuer, PROFILE_LIMITS.TEXT),
             year: cleanYear(c.year),
+            proof_file_id: cleanFileId(c.proof_file_id),
         }))
         .filter((c) => c.name)
         .slice(0, PROFILE_LIMITS.CERTIFICATIONS);
@@ -481,8 +487,10 @@ export const cleanProfile = (raw) => {
             title: cleanText(p.title, PROFILE_LIMITS.TEXT),
             description: cleanText(p.description, PROFILE_LIMITS.PROJECT_TEXT),
             link: cleanLink(p.link),
+            file_id: cleanFileId(p.file_id),
         }))
-        .filter((p) => p.title)
+        .filter((p) => p.title || p.file_id)
+        .map((p) => ({ ...p, title: p.title || "Project" }))
         .slice(0, PROFILE_LIMITS.PROJECTS);
 
     const seen = new Set();

@@ -36,7 +36,13 @@ const deleteAccountSchema = Joi.object({
   password,
 });
 
+// Ghost mode on / off
+const ghostModeSchema = Joi.object({
+  on: Joi.boolean().required(),
+});
+
 export default {
+  ghostModeSchema,
   emailSendCodeSchema,
   emailVerifySchema,
   phoneSendCodeSchema,

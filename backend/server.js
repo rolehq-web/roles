@@ -11,6 +11,10 @@ import onboardingRoutes from "./modules/v1/routes/onboardingRoute.js";
 import jobRoutes from "./modules/v1/routes/jobRoute.js";
 import profileRoutes from "./modules/v1/routes/profileRoute.js";
 import accountRoutes from "./modules/v1/routes/accountRoute.js";
+import resumeRoutes from "./modules/v1/routes/resumeRoute.js";
+import matchingRoutes from "./modules/v1/routes/matchingRoute.js";
+import chatRoutes from "./modules/v1/routes/chatRoute.js";
+import reportRoutes from "./modules/v1/routes/reportRoute.js";
 import startCronJobs from "./config/cron.js";
 import constant from "./config/constant.js";
 
@@ -60,6 +64,10 @@ app.use("/api/v1/onboarding/", onboardingRoutes);
 app.use("/api/v1/jobs/", jobRoutes);
 app.use("/api/v1/profile/", profileRoutes);
 app.use("/api/v1/account/", accountRoutes);
+app.use("/api/v1/resumes/", resumeRoutes);
+app.use("/api/v1/matching/", matchingRoutes);
+app.use("/api/v1/chats/", chatRoutes);
+app.use("/api/v1/reports/", reportRoutes);
 
 // Unknown route → JSON 404 instead of Express's HTML page
 app.use((req, res) => middleware.sendApiResponse(res, Codes.NOT_FOUND, Codes.RESPONSE_ERROR, "rest_route_not_found", null));

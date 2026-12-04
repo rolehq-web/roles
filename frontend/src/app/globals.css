@@ -918,15 +918,18 @@ button.vrow.sel span[style*="clay"],button.req.sel .stl.recv{color:var(--ink)!im
 .jpg{padding-top:40px}.jpg .h-xl{margin:0}
 .jbar{display:flex;align-items:stretch;margin-top:26px;background:#fff;border-radius:16px;padding:8px;gap:0;box-shadow:0 12px 30px rgba(0,0,0,.25)}
 .jbar label{flex:1;display:flex;align-items:center;gap:8px;padding:0 14px;color:#6b7280;border-right:1px solid #eee;min-width:0}
-.jbar label:nth-child(4){border-right:0}
 .jbar input,.jbar select{border:0;outline:0;background:none;font:inherit;font-size:14px;color:#1f2937;width:100%;min-width:0;height:44px}
-.jbar .jexp input{width:70px}.jbar .jexp span{color:#9ca3af}
+.jbar .jexp{flex:1.1;display:flex;align-items:center;gap:6px;padding:0 14px;color:#6b7280;min-width:0}
+.jbar .jexp-l{font-size:14px;color:#374151;font-weight:500;margin-right:2px}
+.jbar .jexp input{flex:1 1 0;width:auto;min-width:36px;max-width:64px;height:36px;border:1px solid #e5e7eb;border-radius:8px;padding:0 6px;text-align:center}
+.jbar .jexp input:focus{border-color:var(--clay)}
+.jbar .jexp span{color:#9ca3af;font-size:13px;white-space:nowrap}
 .jbar .btn{flex-shrink:0;height:48px;border-radius:12px;padding:0 26px}
 .jlay{display:grid;grid-template-columns:280px 1fr;gap:24px;margin-top:24px;align-items:start}
 .jside{position:sticky;top:110px;background:#fff;color:#1f2937;border-radius:16px;padding:20px;display:flex;flex-direction:column}
 .jsh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.jsh .link{color:var(--clay);font-size:13px}
 .jside>label{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin:14px 0 6px;color:#374151}
-.jside select,.jside input[type=number]{width:100%;height:42px;border:1px solid #e5e7eb;border-radius:10px;padding:0 12px;font:inherit;font-size:14px;color:#1f2937;background:#fff;min-width:0;box-sizing:border-box}
+.jside select,.jside input:not([type=checkbox]){width:100%;height:42px;border:1px solid #e5e7eb;border-radius:10px;padding:0 12px;font:inherit;font-size:14px;color:#1f2937;background:#fff;min-width:0;box-sizing:border-box}
 .jside .jchk{display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-weight:500;font-size:14px;margin-top:16px}
 .jtop{display:flex;align-items:center;gap:12px;margin-bottom:14px;color:var(--on-ink-2);font-size:14px}.jtop b{color:var(--sand)}
 .jtag{display:inline-flex;align-items:center;gap:6px;background:var(--clay);color:#fff;border-radius:16px;padding:3px 6px 3px 12px;font-size:12.5px}.jtag button{border:0;background:rgba(0,0,0,.2);color:#fff;border-radius:50%;width:20px;height:20px;cursor:pointer}
@@ -937,7 +940,7 @@ button.vrow.sel span[style*="clay"],button.req.sel .stl.recv{color:var(--ink)!im
 .jr .jcl{width:46px;height:46px}.jrb{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
 .jrt{font-weight:700;font-size:16px;transition:color .2s}.jrc{font-size:13px;color:#374151;display:flex;align-items:center;gap:6px;margin-top:2px}
 .jrr{display:flex;flex-direction:column;align-items:flex-end;gap:12px;flex-shrink:0}.jrr small{color:#6b7280;font-size:12.5px}
-@media (max-width:999px){.jlay{grid-template-columns:1fr}.jside{position:static}.jbar{flex-wrap:wrap}.jbar label{flex:1 1 45%;border-right:0;border-bottom:1px solid #eee}.jbar .btn{flex:1 1 100%;margin-top:8px}}
+@media (max-width:999px){.jlay{grid-template-columns:1fr}.jside{position:static}.jbar{flex-wrap:wrap}.jbar label,.jbar .jexp{flex:1 1 45%;border-right:0;border-bottom:1px solid #eee;min-height:48px}.jbar .btn{flex:1 1 100%;margin-top:8px}}
 .cogrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-top:26px}
 .cocard{display:flex;flex-direction:column;gap:14px;text-align:left;background:#fff;color:#1f2937;border:1px solid #e6e2dc;border-radius:16px;padding:20px;font:inherit;cursor:pointer;transition:box-shadow .2s,transform .2s,border-color .2s}
 .cocard:hover{border-color:var(--clay);transform:translateY(-3px);box-shadow:0 14px 34px rgba(0,0,0,.28)}
@@ -964,7 +967,8 @@ button.vrow.sel span[style*="clay"],button.req.sel .stl.recv{color:var(--ink)!im
 .env-go .lt-wave path{animation:envDraw 1.2s ease-out 1.6s forwards}
 @media (prefers-reduced-motion:reduce){.env-go .env-seal,.env-go .env-flap,.env-go .env-wrap,.env-go .env-letter,.env-go .lt-wave path{animation:none}.env-tap{animation:none}}
 /* in-app jobs uses public jobs layout */
-.injobs .jpg{padding:18px 0 0}
+.injobs .jpg{padding:18px 0 0;max-width:none}
+.injobs .jlay{grid-template-columns:300px minmax(0,1fr);gap:28px}
 .injobs .jpg h1{font-size:34px}
 .injobs .jrr{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
 /* in-app jobs: search bar stays visible while scrolling */
@@ -1435,7 +1439,7 @@ a{color:inherit;text-decoration:none}
 .phrow{flex-wrap:wrap}
 .phrow>input{flex:1 1 130px!important}
 .phrow>.mini{flex:1 1 100%!important;min-height:44px}
-.jbar label{flex-basis:100%}
+.jbar label,.jbar .jexp{flex-basis:100%}
 .jtop{flex-wrap:wrap;justify-content:space-between}
 .jtop>span:first-child{white-space:nowrap}
 .jtop select{width:auto;max-width:150px}
@@ -1486,3 +1490,55 @@ a{color:inherit;text-decoration:none}
 .row:has(>.btn+.btn){flex-wrap:wrap}
 .lg{flex-wrap:wrap}
 }
+/* Discover: recruiters pick the job they are hiring for */
+.dhire{display:flex;align-items:center;gap:10px;justify-content:center;color:var(--on-ink-2);font-size:13.5px;margin:0 auto 10px}
+.dhire select{background:rgba(247,241,232,.08);color:var(--sand);border:1px solid var(--line-ink);border-radius:10px;height:36px;padding:0 10px;font:inherit;font-weight:600;max-width:280px}
+.dhire option{color:#111}
+/* Chat: backend attachments open on click */
+.attb .attf{background:none;border:0;cursor:pointer;text-align:left;color:inherit;font:inherit}
+.attb .attimg{background:none;border:0;padding:0;cursor:zoom-in;display:block}
+.attb .attimg img{max-width:240px;max-height:240px;border-radius:12px;display:block}
+/* A field the documents didn't fill: asked for by hand */
+.fld.miss input,.fld.miss textarea{border-color:var(--clay)!important;box-shadow:0 0 0 2px var(--clay-tint)}
+.fld.miss label::after{content:' · please add';color:var(--clay-light);font-weight:600;text-transform:none;letter-spacing:0}
+.miss-l{color:var(--clay-light)!important}
+/* Edit profile: entries on the left take more room than the basics form on the right */
+.seditor>.cols.c-eq{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:36px}
+@media (max-width:999px){.seditor>.cols.c-eq{grid-template-columns:1fr}}
+
+/* ---------- "Reading your documents": the checklist, then the card builds in below ---------- */
+.xl{list-style:none;padding:0;margin:26px 0 8px;display:flex;flex-direction:column;gap:22px}
+.xl li{display:flex;align-items:center;gap:16px;font-size:18px;color:var(--sand);transition:color .3s ease}
+.xl .ck{position:relative;flex-shrink:0;width:30px;height:30px;border-radius:50%;border:1.5px solid var(--line-ink);display:grid;place-items:center;color:#fff;transition:background .35s ease,border-color .35s ease,transform .35s ease}
+.xl .ck svg{animation:ckIn .35s cubic-bezier(.3,1.6,.5,1) both}
+.xl .tx{position:relative}
+.xl .tx::after{content:'';position:absolute;left:0;top:52%;height:1.5px;width:0;background:var(--on-ink-3);transition:width .45s ease .1s}
+.xl li.on{color:var(--on-ink-3)}
+.xl li.on .ck{background:var(--clay);border-color:var(--clay)}
+.xl li.on .tx::after{width:100%}
+.xl li.cur .ck{border-color:var(--clay);color:var(--clay-light);box-shadow:0 0 0 0 rgba(180,109,57,.45);animation:ckPulse 1.4s ease-out infinite}
+.xl .ckspark{font-size:13px;line-height:1;animation:ckSpin 2.4s linear infinite}
+.xl .spk{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;background:var(--clay-light);pointer-events:none;animation:spkOut .7s ease-out both}
+@keyframes ckIn{from{transform:scale(0) rotate(-30deg);opacity:0}to{transform:none;opacity:1}}
+@keyframes ckPulse{0%{box-shadow:0 0 0 0 rgba(180,109,57,.45)}70%{box-shadow:0 0 0 10px rgba(180,109,57,0)}100%{box-shadow:0 0 0 0 rgba(180,109,57,0)}}
+@keyframes ckSpin{to{transform:rotate(360deg)}}
+@keyframes spkOut{from{transform:translate(0,0) scale(1);opacity:1}to{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0}}
+
+/* placeholder card while the build runs */
+.bskel .card,.bskel .panel{min-height:300px}
+.sk{display:block;height:16px;width:100%;border-radius:8px;background:linear-gradient(90deg,rgba(148,163,184,.16) 25%,rgba(148,163,184,.32) 50%,rgba(148,163,184,.16) 75%);background-size:200% 100%;animation:skShine 1.3s linear infinite}
+.bskel .card .sk{background:linear-gradient(90deg,rgba(31,41,55,.08) 25%,rgba(31,41,55,.16) 50%,rgba(31,41,55,.08) 75%);background-size:200% 100%}
+@keyframes skShine{from{background-position:200% 0}to{background-position:-200% 0}}
+
+/* the card is ready: both columns fade up, then the card's blocks rise in one after another */
+.bld>*{animation:bldIn .6s cubic-bezier(.22,.8,.2,1) both}
+.bld>*:nth-child(2){animation-delay:.15s}
+.bld .bsec{animation:bldIn .5s cubic-bezier(.22,.8,.2,1) both}
+.bld .bsec:nth-child(1){animation-delay:.25s}.bld .bsec:nth-child(2){animation-delay:.45s}.bld .bsec:nth-child(3){animation-delay:.65s}
+.bld .bsec:nth-child(4){animation-delay:.85s}.bld .bsec:nth-child(5){animation-delay:1.05s}.bld .bsec:nth-child(6){animation-delay:1.25s}
+.bld .bsec:nth-child(7){animation-delay:1.45s}
+@keyframes bldIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.xl .ck svg,.xl li.cur .ck,.xl .ckspark,.xl .spk,.sk,.bld>*,.bld .bsec{animation:none}.xl .tx::after{transition:none}}
+/* Edit profile: upload a case study / project */
+.uptile{border:1.5px dashed var(--clay-light);border-radius:16px;padding:18px;text-align:center;color:var(--sand)}
+.uptile .t{font-weight:600;font-size:15px}.uptile .s{color:var(--on-ink-2);font-size:13px;margin-top:2px}

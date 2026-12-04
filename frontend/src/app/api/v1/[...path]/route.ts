@@ -21,10 +21,10 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
 
   try {
     const r = await fetch(url, init);
-    return new Response(await r.arrayBuffer(), {
-      status: r.status,
-      headers: { 'content-type': r.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' },
-    });
+    const out: Record<string, string> = { 'content-type': r.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' };
+    const disposition = r.headers.get('content-disposition'); // file downloads (e.g. a resume)
+    if (disposition) out['content-disposition'] = disposition;
+    return new Response(await r.arrayBuffer(), { status: r.status, headers: out });
   } catch {
     return Response.json({ code: 0, message: 'Server is not reachable. Is the backend running on ' + BACKEND + '?' }, { status: 502 });
   }

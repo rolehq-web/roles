@@ -50,6 +50,9 @@ CREATE TABLE users (
     login_locked_until  TIMESTAMPTZ,
     last_login_at       TIMESTAMPTZ,
 
+    -- Account → Settings: job seekers hidden from every deck / recruiters not hiring right now
+    ghost_mode          SMALLINT NOT NULL DEFAULT 0 CHECK (ghost_mode IN (0, 1)),
+
     is_active           SMALLINT NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),   -- 0 = blocked / suspended
     is_deleted          SMALLINT NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -213,17 +216,21 @@ CREATE TABLE jobs (
     work_mode     VARCHAR(8)   NOT NULL CHECK (work_mode IN ('onsite', 'remote', 'hybrid')),
     salary_min    INT CHECK (salary_min >= 0),          -- ₹ per year, optional
     salary_max    INT CHECK (salary_max >= 0),          -- ₹ per year, optional
+    experience_min SMALLINT CHECK (experience_min BETWEEN 0 AND 50), -- years asked for, optional (NULL = not stated)
+    experience_max SMALLINT CHECK (experience_max BETWEEN 0 AND 50),
     description   VARCHAR(4096) NOT NULL,
     is_active     SMALLINT NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
     is_deleted    SMALLINT NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CHECK (salary_min IS NULL OR salary_max IS NULL OR salary_max >= salary_min)
+    CHECK (salary_min IS NULL OR salary_max IS NULL OR salary_max >= salary_min),
+    CONSTRAINT jobs_experience_range CHECK (experience_min IS NULL OR experience_max IS NULL OR experience_max >= experience_min)
 );
 
 -- The listing: open jobs, newest first
 CREATE INDEX idx_jobs_listed ON jobs (created_at DESC) WHERE is_active = 1 AND is_deleted = 0;
 CREATE INDEX idx_jobs_employer ON jobs (employer_id);
+CREATE INDEX idx_jobs_experience ON jobs (experience_min, experience_max) WHERE is_active = 1 AND is_deleted = 0;
 -- "Contains" search (ILIKE '%…%') of the guest job list uses these trigram indexes
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE INDEX idx_jobs_title_trgm ON jobs USING GIN (title gin_trgm_ops);
@@ -293,3 +300,176 @@ CREATE UNIQUE INDEX uq_candidate_profiles_user ON candidate_profiles (user_id) W
 
 CREATE TRIGGER trg_candidate_profiles_updated_at BEFORE UPDATE ON candidate_profiles
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ---------- candidate_resumes: a job seeker's saved resumes (Account → Resumes) ----------
+-- Resumes uploaded on the Resumes page are on Cloudinary (storage cloudinary, authenticated: never public). The resume
+-- files of verification (constant.RESUMES.IMPORT_STEPS) are copied in once, encrypted on this server like verification
+-- documents (storage local, document_id); a deleted copy is never copied in again.
+-- One default per job seeker: the one recruiters see unless the job seeker picks another
+CREATE TABLE candidate_resumes (
+    id             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id        BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    name           VARCHAR(64)  NOT NULL,              -- given by the job seeker, e.g. "Product Design: Senior"
+    tags           JSONB NOT NULL DEFAULT '[]',        -- ["Product Design", "Figma"]
+    original_name  VARCHAR(256) NOT NULL,
+    -- local = encrypted file on this server (copied from verification), cloudinary = uploaded on the Resumes page
+    storage        VARCHAR(16)  NOT NULL DEFAULT 'local' CHECK (storage IN ('local', 'cloudinary')),
+    stored_name    VARCHAR(128),                       -- local: <user_id>/<random>.bin inside constant.DOCUMENT_DIR
+    cloudinary_public_id VARCHAR(256),                 -- cloudinary: resumes/<user_id>/<random>.<ext> (authenticated)
+    file_url       VARCHAR(512),                       -- cloudinary: the file's link (opens only with a signature)
+    file_type      VARCHAR(8)   NOT NULL CHECK (file_type IN ('pdf', 'doc', 'docx')),
+    size_bytes     INT          NOT NULL,
+    sha256         VARCHAR(64)  NOT NULL,
+    document_id    BIGINT REFERENCES verification_documents (id) ON DELETE SET NULL, -- copied from verification
+    is_default     SMALLINT NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+    is_active      SMALLINT NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    is_deleted     SMALLINT NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT candidate_resumes_storage_file CHECK (
+        (storage = 'local' AND stored_name IS NOT NULL) OR (storage = 'cloudinary' AND cloudinary_public_id IS NOT NULL))
+);
+
+CREATE INDEX idx_candidate_resumes_user ON candidate_resumes (user_id) WHERE is_deleted = 0;
+CREATE UNIQUE INDEX uq_candidate_resumes_file ON candidate_resumes (user_id, sha256) WHERE is_deleted = 0;
+CREATE UNIQUE INDEX uq_candidate_resumes_default ON candidate_resumes (user_id) WHERE is_default = 1 AND is_deleted = 0;
+CREATE UNIQUE INDEX uq_candidate_resumes_cloudinary ON candidate_resumes (cloudinary_public_id)
+    WHERE cloudinary_public_id IS NOT NULL AND is_deleted = 0;
+
+CREATE TRIGGER trg_candidate_resumes_updated_at BEFORE UPDATE ON candidate_resumes
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ========== Matching ==========
+-- Discover → request → match. Job seekers swipe on jobs; recruiters swipe on job seekers for one of their jobs.
+-- Every row is about one job seeker and one job (the recruiter is the job's owner).
+
+-- ---------- swipes: a card passed (swiped left). Never shown again in that deck; "Rejected" can undo it ----------
+-- by_role candidate = the job seeker passed the job; employer = the recruiter passed the job seeker for that job
+CREATE TABLE swipes (
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    candidate_id  BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    job_id        BIGINT NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+    by_role       VARCHAR(16) NOT NULL CHECK (by_role IN ('candidate', 'employer')),
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX uq_swipes ON swipes (candidate_id, job_id, by_role);
+CREATE INDEX idx_swipes_job ON swipes (job_id, by_role);
+CREATE TRIGGER trg_swipes_updated_at BEFORE UPDATE ON swipes FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ---------- match_requests: a request (swiped right / "Send a request") ----------
+-- from_role candidate = the job seeker asked the job's recruiter; employer = the recruiter asked the job seeker.
+-- pending until the other side answers or expires_at (constant.MATCHING.REQUEST_DAYS) passes: then expired.
+-- Both sides asking for the same job = a match at once. One live request per job seeker and job
+CREATE TABLE match_requests (
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    candidate_id  BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    employer_id   BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    job_id        BIGINT NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+    from_role     VARCHAR(16) NOT NULL CHECK (from_role IN ('candidate', 'employer')),
+    status        VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'expired')),
+    fit_score     SMALLINT CHECK (fit_score BETWEEN 0 AND 100), -- when it was sent
+    expires_at    TIMESTAMPTZ NOT NULL,
+    responded_at  TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX uq_match_requests_live ON match_requests (candidate_id, job_id) WHERE status IN ('pending', 'accepted');
+CREATE INDEX idx_match_requests_candidate ON match_requests (candidate_id, status);
+CREATE INDEX idx_match_requests_employer ON match_requests (employer_id, status);
+CREATE INDEX idx_match_requests_expiry ON match_requests (expires_at) WHERE status = 'pending';
+CREATE TRIGGER trg_match_requests_updated_at BEFORE UPDATE ON match_requests FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ---------- matches: a request was accepted. Names, contact details and the resume open up for both sides ----------
+CREATE TABLE matches (
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    candidate_id  BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    employer_id   BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    job_id        BIGINT NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+    request_id    BIGINT REFERENCES match_requests (id) ON DELETE SET NULL,
+    fit_score     SMALLINT CHECK (fit_score BETWEEN 0 AND 100),
+    status        VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
+    -- Chat: the thread's last message, and how far each side has read (unread = the other side's messages after it)
+    last_message_id   BIGINT,
+    last_message_at   TIMESTAMPTZ,
+    candidate_read_id BIGINT NOT NULL DEFAULT 0,
+    employer_read_id  BIGINT NOT NULL DEFAULT 0,
+    is_active     SMALLINT NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    is_deleted    SMALLINT NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),  -- when they matched
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX uq_matches_pair ON matches (candidate_id, job_id) WHERE is_deleted = 0;
+CREATE INDEX idx_matches_employer ON matches (employer_id) WHERE is_deleted = 0;
+CREATE TRIGGER trg_matches_updated_at BEFORE UPDATE ON matches FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE INDEX idx_matches_candidate_chat ON matches (candidate_id, last_message_at DESC NULLS LAST) WHERE is_deleted = 0;
+CREATE INDEX idx_matches_employer_chat ON matches (employer_id, last_message_at DESC NULLS LAST) WHERE is_deleted = 0;
+
+-- ========== Chat (one thread per match) ==========
+-- ---------- chat_messages ----------
+-- file: kept like resumes (Cloudinary "chats/<match id>", authenticated; or encrypted under DOCUMENT_DIR when
+-- Cloudinary is not set up). resume = the sender's default resume at the time it is opened (job seekers only)
+CREATE TABLE chat_messages (
+    id                   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    match_id             BIGINT NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+    sender_id            BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    kind                 VARCHAR(8) NOT NULL CHECK (kind IN ('text', 'file', 'resume')),
+    body                 VARCHAR(2000),                 -- text
+    file_name            VARCHAR(256),
+    file_type            VARCHAR(8) CHECK (file_type IN ('pdf', 'jpg', 'png', 'doc', 'docx')),
+    file_size            INT,
+    storage              VARCHAR(16) CHECK (storage IN ('local', 'cloudinary')),
+    stored_name          VARCHAR(128),
+    cloudinary_public_id VARCHAR(256),
+    is_deleted           SMALLINT NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chat_messages_content CHECK (
+        (kind = 'text' AND body IS NOT NULL)
+        OR (kind = 'file' AND file_name IS NOT NULL AND (stored_name IS NOT NULL OR cloudinary_public_id IS NOT NULL))
+        OR kind = 'resume')
+);
+-- A thread page (newest first, or newer than an id) and the unread count both walk this index
+CREATE INDEX idx_chat_messages_match ON chat_messages (match_id, id);
+CREATE TRIGGER trg_chat_messages_updated_at BEFORE UPDATE ON chat_messages FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ---------- profile_files: files a job seeker attaches to their card ----------
+-- purpose proof = proof for an experience / education / certification entry ("Add proof"; checked by the team);
+-- project = a case study, project or research paper. Kept on Cloudinary in profiles/<user id> (private), or encrypted
+-- under DOCUMENT_DIR until Cloudinary is set up. The card's JSON points at them: entry.proof_file_id, project.file_id
+CREATE TABLE profile_files (
+    id                   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id              BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    purpose              VARCHAR(8) NOT NULL CHECK (purpose IN ('proof', 'project')),
+    original_name        VARCHAR(256) NOT NULL,
+    file_type            VARCHAR(8) NOT NULL CHECK (file_type IN ('pdf', 'jpg', 'png', 'doc', 'docx')),
+    size_bytes           INT NOT NULL,
+    storage              VARCHAR(16) NOT NULL CHECK (storage IN ('local', 'cloudinary')),
+    stored_name          VARCHAR(128),
+    cloudinary_public_id VARCHAR(256),
+    is_deleted           SMALLINT NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT profile_files_where CHECK (stored_name IS NOT NULL OR cloudinary_public_id IS NOT NULL)
+);
+CREATE INDEX idx_profile_files_user ON profile_files (user_id) WHERE is_deleted = 0;
+CREATE TRIGGER trg_profile_files_updated_at BEFORE UPDATE ON profile_files FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ---------- reports: "Report this account" ----------
+-- A job card reports the job's recruiter (job_id kept for context); a job seeker card reports that job seeker.
+-- From the Help center there may be no account (reported_user_id NULL). The team reviews them (status)
+CREATE TABLE reports (
+    id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    reporter_id       BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    reported_user_id  BIGINT REFERENCES users (id) ON DELETE SET NULL,
+    job_id            BIGINT REFERENCES jobs (id) ON DELETE SET NULL,
+    reason            VARCHAR(16) NOT NULL CHECK (reason IN ('fee', 'fake', 'abuse', 'other')),
+    note              VARCHAR(1000),
+    status            VARCHAR(16) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reviewed', 'dismissed')),
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- One open report per person and account (reporting again only updates it)
+CREATE UNIQUE INDEX uq_reports_open ON reports (reporter_id, reported_user_id) WHERE status = 'open' AND reported_user_id IS NOT NULL;
+CREATE INDEX idx_reports_status ON reports (status, created_at DESC);
+CREATE TRIGGER trg_reports_updated_at BEFORE UPDATE ON reports FOR EACH ROW EXECUTE FUNCTION set_updated_at();

@@ -3,7 +3,8 @@ import { useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { ROUTES } from '@/constants/routes';
 import { useRole } from '@/store/session-store';
-import { useApp, findProfile } from '@/store/app-store';
+import { useApp, findProfile, NOBODY } from '@/store/app-store';
+import { useMatchingSync } from '@/features/matching/hooks';
 
 /* Fixed SVG artwork of the envelope (no user data inside). */
 const ENVELOPE_FRONT =
@@ -31,7 +32,8 @@ const WAX_SEAL =
 export function Reveal() {
   const router = useRouter();
   const cand = useRole() === 'candidate';
-  const x = useApp((s) => findProfile(s, s.rid) || (cand ? s.companies[0] : s.people[0]));
+  useMatchingSync();
+  const x = useApp((s) => findProfile(s, s.rid) || NOBODY);
   const openChat = useApp((s) => s.openChat);
   const stage = useRef<HTMLDivElement>(null);
 

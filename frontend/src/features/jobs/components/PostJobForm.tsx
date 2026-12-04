@@ -11,6 +11,7 @@ import { errMsg } from '@/services/api-client';
 import { founderLimits } from '@/features/onboarding/actions';
 import { jobTypeOf, salaryRange, workModeOf } from '../lib/job-utils';
 import { useJobs } from '../store';
+import { lsGet, lsSet } from '@/lib/storage';
 
 /** Recruiter's "Post a job" form. New jobs go to the backend; edits stay local until an update API exists. */
 export function PostJobForm() {
@@ -18,7 +19,6 @@ export function PostJobForm() {
   const role = useRole();
   const editJob = useApp((s) => s.editJob);
   const editing = useApp((s) => (s.editJob != null ? s.roles[s.editJob] : null));
-  const companyName = useApp((s) => s.companies[0].name);
   const parts = (editing?.[1] || '').split(' · ');
   const [f, setF] = useState({
     t: editing?.[0] || '',
@@ -27,6 +27,9 @@ export function PostJobForm() {
     p: editing?.[2] || '',
     d: editing?.[3] || '',
     x: editing?.[4] || '',
+    emin: '',
+    emax: '',
+    co: lsGet<string>('role_company', ''),
   });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -41,8 +44,12 @@ export function PostJobForm() {
 
   const save = async () => {
     const t = f.t.trim(), y = f.y.trim(), l = f.l.trim(), p = f.p.trim(), d = f.d.trim(), x = f.x.trim();
-    if (!t || !y || !l || !p || !d) return setErr('Fill in all fields marked *.');
+    const co = f.co.trim();
+    if (!t || !co || !y || !l || !p || !d) return setErr('Fill in all fields marked *.');
     if (/intern/i.test(y) && /^(0|unpaid|nil|none|-)$/i.test(p)) return setErr('Internships must pay a stipend.');
+    const emin = f.emin === '' ? null : Number(f.emin);
+    const emax = f.emax === '' ? null : Number(f.emax);
+    if (emin != null && emax != null && emax < emin) return setErr('Experience "to" must be at least "from".');
     const row: [string, string, string, string, string] = [t, y + ' · ' + l, p, d, x || 'Not specified.'];
 
     if (editJob != null) {
@@ -61,10 +68,12 @@ export function PostJobForm() {
     if (desc.length < 10) return setErr('Describe the rôle in at least 10 characters.');
     const body: CreateJobBody = {
       title: t,
-      company_name: companyName,
+      company_name: co,
       location: l.replace(/\s*·?\s*(remote|hybrid|onsite)\s*/gi, ' ').trim() || l,
       job_type: jobTypeOf(y),
       work_mode: workModeOf(l),
+      experience_min: emin,
+      experience_max: emax,
       description: desc,
     };
     const sal = salaryRange(p.replace(/lpa/i, 'LPA'));
@@ -82,6 +91,7 @@ export function PostJobForm() {
       if (j.data?.next_step) return setErr(errMsg(j) + ' Finish your verification first.');
       return setErr(errMsg(j));
     }
+    lsSet('role_company', co);
     useApp.getState().saveRole(row);
     toast('Job posted.', 'Job seekers can see it now in Jobs and on your profile.');
     void useJobs.getState().loadFacets(true);
@@ -92,6 +102,7 @@ export function PostJobForm() {
     <div className="wrap" style={{ maxWidth: 760 }}>
       <div className="panel">
         <Field label="Job title *" placeholder="e.g. Frontend Developer" style={{ marginBottom: 14 }} value={f.t} onChange={set('t')} />
+        <Field label="Company name *" placeholder="e.g. Studio Meraki" style={{ marginBottom: 14 }} value={f.co} onChange={set('co')} maxLength={128} />
         <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
           <div className="grow">
             <Field label="Type *" placeholder="Full-time / Internship / Contract" style={{ marginBottom: 14 }} value={f.y} onChange={set('y')} />
@@ -101,6 +112,14 @@ export function PostJobForm() {
           </div>
         </div>
         <Field label="Salary / stipend *" placeholder="e.g. ₹8–12 LPA or ₹20,000 / month" style={{ marginBottom: 14 }} value={f.p} onChange={set('p')} />
+        <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
+          <div className="grow">
+            <Field label="Experience from (years)" inputMode="numeric" placeholder="e.g. 2" style={{ marginBottom: 14 }} value={f.emin} onChange={(e) => setF((v) => ({ ...v, emin: e.target.value.replace(/\D/g, '').slice(0, 2) }))} />
+          </div>
+          <div className="grow">
+            <Field label="Experience to (years)" inputMode="numeric" placeholder="e.g. 5" style={{ marginBottom: 14 }} value={f.emax} onChange={(e) => setF((v) => ({ ...v, emax: e.target.value.replace(/\D/g, '').slice(0, 2) }))} />
+          </div>
+        </div>
         <TextAreaField label="What the rôle covers *" placeholder="Describe the work, day to day." style={{ marginBottom: 14 }} value={f.d} onChange={set('d')} />
         <TextAreaField label="What is expected" placeholder="Skills, years of experience, working style." style={{ marginBottom: 14 }} value={f.x} onChange={set('x')} />
         {err && (

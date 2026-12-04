@@ -19,6 +19,10 @@ const jobController = {
         return jobModule.applyJob(request, res);
     },
 
+    async listMyJobs(request, res) {
+        return jobModule.listMyJobs(request, res);
+    },
+
     async createJob(request, res) {
         return jobModule.createJob(request, res);
     },

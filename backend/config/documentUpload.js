@@ -23,3 +23,9 @@ const documentUpload = (req, res, next) => {
 };
 
 export default documentUpload;
+
+// One file in a chat (form-data "file"), up to constant.CHAT.FILE_MB. chatModule checks its real type
+export const chatFileUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: constant.CHAT.FILE_MB * 1024 * 1024, files: 1, fields: 5, fieldSize: 1024 },
+}).single("file");

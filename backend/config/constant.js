@@ -35,6 +35,8 @@ export default {
         UPLOAD: { max: 30, minutes: 15 },
         JOB_LIST: { max: 300, minutes: 15 }, // guest job listing (home page / jobs page, no login)
         PROFILE_BUILD: { max: 20, minutes: 15 }, // "Build my profile": reads files and runs OCR (CPU)
+        SWIPE: { max: 300, minutes: 15 },        // Discover swipes (pass / request)
+        CHAT: { max: 600, minutes: 15 },         // chat messages and polling
     },
 
     // Response languages (languages/en.js, hn.js, guj.js), picked from the Accept-Language header
@@ -192,6 +194,8 @@ export default {
         MAX_FILES: 8,               // files read in one build
         STALE_MINUTES: 5,           // a build still "building" after this (server restarted) may be started again
     },
+    // Files on the card: proof for an entry ("Add proof") or a case study / project / research paper
+    PROFILE_FILES: { MAX_MB: 10, TYPES: ["pdf", "jpg", "png", "doc", "docx"], PURPOSES: ["proof", "project"], CLOUDINARY_FOLDER: "profiles" },
     // Limits of what a profile card holds (the extracted data is cut to these too)
     PROFILE_LIMITS: {
         NAME: 128, HEADLINE: 128, CITY: 64, TEXT: 128, STRENGTHS: 256, ABOUT: 1024, DISABILITY: 256,
@@ -199,10 +203,50 @@ export default {
         CERTIFICATIONS: 20, PROJECTS: 12, PROJECT_TEXT: 256, LINK: 512,
     },
 
+    // ---------- Resumes (job seekers, Account → Resumes) ----------
+    // The resume files from verification (IMPORT_STEPS) are copied in (encrypted, on this server) the first time the
+    // list is read. New uploads go to Cloudinary (CLOUDINARY) and become the default
+    RESUMES: {
+        MAX: 10,                    // saved resumes per job seeker
+        MAX_MB: 5,
+        TYPES: ["pdf", "doc", "docx"],
+        IMPORT_STEPS: ["resume", "resume_docs"],
+        NAME: 64, TAGS: 5, TAG: 32,
+    },
+    // Resumes uploaded on the Resumes page go to Cloudinary (config/cloudinary.js), in resumes/<user id>.
+    // authenticated = never public: the backend reads them with a download link that works for LINK_SECONDS
+    CLOUDINARY: {
+        RESUME_FOLDER: "resumes",
+        DELIVERY_TYPE: "authenticated",
+        LINK_SECONDS: 300,
+    },
+    // candidate_resumes.storage: local = encrypted in DOCUMENT_DIR (copied from verification), cloudinary = uploaded
+    RESUME_STORAGE: { LOCAL: "local", CLOUDINARY: "cloudinary" },
+
+    // ---------- Matching (Discover → request → match) ----------
+    MATCHING: {
+        REQUEST_DAYS: 15,           // a request nobody answers expires after this
+        DECK_SIZE: 20,              // cards per GET /matching/deck
+        DECK_POOL: 300,             // newest candidates / jobs scored for one deck (best fit first)
+        // Jobs imported from job sites belong to this account: they are listed in Jobs (Apply), never in Discover,
+        // because nobody is there to answer a request
+        IMPORTED_JOBS_EMAIL: "scraped-jobs@role.local",
+    },
+    // ---------- Chat (one thread per match) ----------
+    CHAT: {
+        TEXT: 2000,                 // characters per message
+        PAGE: 50,                   // messages per page (newest first)
+        FILE_MB: 10,
+        FILE_TYPES: ["pdf", "jpg", "png", "doc", "docx"],
+        CLOUDINARY_FOLDER: "chats", // chats/<match id>
+    },
+    REQUEST_STATUS: { PENDING: "pending", ACCEPTED: "accepted", DECLINED: "declined", EXPIRED: "expired" },
+
     // Guest job list / filters are the same for everyone: kept in memory this long (cleared when a job is posted)
     JOB_LIST_CACHE_SECONDS: 30,
     JOB_LIST_CACHE_MAX_ENTRIES: 500,
-    JOB_SORTS: ["new", "salary"],
+    JOB_SORTS: ["new", "salary", "experience"],
+    MAX_EXPERIENCE_YEARS: 50,
     MAX_JOB_IDS: 100,           // ?ids= (saved / applied jobs of the visitor)
 
     // ---------- Lists ----------

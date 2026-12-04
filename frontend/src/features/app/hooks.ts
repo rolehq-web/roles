@@ -20,8 +20,8 @@ export function useDeck() {
   const seen = useApp((s) => s.seen);
   const people = useApp((s) => s.people);
   const companies = useApp((s) => s.companies);
-  const ghostE = useApp((s) => s.ghostE);
-  return useMemo(() => deckOf(useApp.getState(), role), [role, seen, people, companies, ghostE]); // eslint-disable-line react-hooks/exhaustive-deps
+  const deck = useApp((s) => s.live.deck);
+  return useMemo(() => deckOf(useApp.getState(), role), [role, seen, people, companies, deck]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 export function useProfile(id: string | null | undefined) {

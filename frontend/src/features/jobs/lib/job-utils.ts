@@ -38,6 +38,11 @@ export const JOB_TYPE: Record<ApiJob['job_type'], string> = { full_time: 'Full-t
 const WORK_MODE: Record<string, string> = { onsite: 'Onsite', remote: 'Remote', hybrid: 'Hybrid' };
 const COLORS = ['#B46D39', '#5B6B4E', '#3E5C76', '#8A4F7D', '#6B5B3E', '#2F6F6A'];
 
+/** "Mumbai, India", or just "Remote" for a remote-only listing. */
+export const placeText = (j: Pick<Job, 'loc'>) => (/^remote$/i.test(j.loc) ? 'Remote' : j.loc + ', India');
+/** The work mode after the place, unless the place already says it ("Remote · Remote"). */
+export const modeText = (j: Pick<Job, 'loc' | 'mode'>) => (j.loc.toLowerCase() === j.mode.toLowerCase() ? '' : j.mode);
+
 /** The same colour for a company everywhere (job cards and the companies page). */
 export function colorFor(name: string): string {
   let h = 0;
@@ -77,11 +82,13 @@ export function salaryRange(p: string): [number, number] | null {
   return [Math.round(lo * 10) / 10, Math.round(hi * 10) / 10];
 }
 
-function expRange(e: string): [number, number] {
-  if (/fresher/i.test(e)) return [0, 1];
-  const n = nums(e);
-  if (!n.length) return [0, 40];
-  return [n[0], /\+/.test(e) ? 40 : n[1] != null ? n[1] : n[0]];
+/** "2–5 yrs", "Fresher", "3+ yrs" or "Any" (not stated) from the job's experience_min / max. */
+export function expText(j: Pick<ApiJob, 'experience_min' | 'experience_max' | 'job_type'>): string {
+  const a = j.experience_min;
+  const b = j.experience_max;
+  if (a == null && b == null) return j.job_type === 'internship' ? 'Fresher' : 'Any';
+  if (!b) return a ? a + '+ yrs' : 'Fresher';
+  return (a ?? 0) === b ? b + (b === 1 ? ' yr' : ' yrs') : (a ?? 0) + '–' + b + ' yrs';
 }
 
 export function toJob(j: ApiJob, i: number): Job {
@@ -89,7 +96,7 @@ export function toJob(j: ApiJob, i: number): Job {
   const intern = j.job_type === 'internship';
   const cats = intern ? [] : ['white'];
   const pay = payText(j);
-  const exp = intern ? 'Fresher' : 'Any';
+  const exp = expText(j);
   const title = j.title;
   return {
     key: 'api-' + j.id,
@@ -113,7 +120,7 @@ export function toJob(j: ApiJob, i: number): Job {
     isNew: !!j.posted_at && Date.now() - new Date(j.posted_at).getTime() < 3 * 864e5,
     postedAt: j.posted_at,
     sal: salaryRange(pay),
-    ex: expRange(exp),
+    ex: [j.experience_min ?? 0, j.experience_max ?? j.experience_min ?? 40],
     edu: cats.indexOf('blue') >= 0 ? '10th / 12th / ITI' : /intern/i.test(title) ? 'Pursuing graduation' : 'Graduate',
     ago: j.posted_at ? fmtAgo(new Date(j.posted_at).getTime()) : 'Just now',
     collar: cats.indexOf('blue') >= 0 ? 'Blue collar' : 'White collar',
@@ -126,14 +133,14 @@ export function toJob(j: ApiJob, i: number): Job {
 export interface JobFilters {
   q?: string;
   loc?: string;
+  /** Job type label ("Full-time"). */
   cat?: string;
-  ind?: string;
+  /** Work mode label ("Remote"). */
   mode?: string;
-  collar?: string;
-  edu?: string;
   tag?: string | null;
   co?: string | null;
   saved?: boolean;
+  /** Years of experience, min and max. */
   min?: string;
   max?: string;
   smin?: string;
@@ -146,42 +153,43 @@ export const EMPTY_FILTERS: JobFilters = { sort: 'new' };
 const TYPE_OF_LABEL = Object.fromEntries(Object.entries(JOB_TYPE).map(([k, v]) => [v, k])) as Record<string, ApiJob['job_type']>;
 const idOf = (key: string) => key.replace('api-', '');
 
+/** A whole number of years 0–50 from what was typed, or undefined. */
+const yearsOf = (v?: string) => {
+  if (v == null || v.trim() === '') return undefined;
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) ? Math.min(50, Math.max(0, n)) : undefined;
+};
+
 /**
  * The jobs page filters as a backend query (GET /jobs/guest). null = no job can match, so nothing is asked.
- * Collar, education, experience and the home-page category come from the job type (the backend has no columns
- * for them): blue collar / MSME / diversity / 10th-12th match nothing yet; "Pursuing graduation" = internships;
- * "Graduate", white collar and more than 1 year of experience = everything except internships.
+ * Experience goes to the backend (jobs that don't state it are left out). The home-page categories come from the
+ * job type (the backend has no column for them): blue collar / MSME / diversity match nothing yet, white collar =
+ * everything except internships.
  */
 export function toQuery(
   F: JobFilters,
   opts: { saved: string[]; applied: string[]; only?: 'applied' | 'saved'; page: number; limit: number },
 ): ListJobsQuery | null {
-  const q: ListJobsQuery = { page: opts.page, limit: opts.limit, sort: F.sort === 'sal' ? 'salary' : 'new' };
-  const want: { type?: ApiJob['job_type'] } = {};
-  let noInternships = false;
-  const setType = (t: ApiJob['job_type'] | undefined) => {
-    if (!t) return true;
-    if (want.type && want.type !== t) return false; // two different job types: nothing matches
-    want.type = t;
-    return true;
-  };
+  const q: ListJobsQuery = { page: opts.page, limit: opts.limit, sort: F.sort === 'sal' ? 'salary' : F.sort === 'exp' ? 'experience' : 'new' };
+  const type = F.cat ? TYPE_OF_LABEL[F.cat] : undefined;
 
   if (F.q) q.search = F.q.trim();
   if (F.loc) q.location = F.loc;
   if (F.co) q.company = F.co;
   if (F.mode) q.work_mode = F.mode.toLowerCase() as ApiJob['work_mode'];
-  if (!setType(F.cat ? TYPE_OF_LABEL[F.cat] : undefined) || !setType(F.ind ? TYPE_OF_LABEL[F.ind] : undefined)) return null;
-
-  if (F.collar === 'Blue collar' || (F.tag && ['blue', 'msme', 'div'].includes(F.tag)) || F.edu === '10th / 12th / ITI') return null;
-  if (F.tag === 'white' || F.edu === 'Graduate') noInternships = true;
-  if (F.edu === 'Pursuing graduation' && !setType('internship')) return null;
-  if (F.min && +F.min > 40) return null;
-  if (F.min && +F.min > 1) noInternships = true;
-  if (noInternships) {
-    if (want.type === 'internship') return null;
+  if (F.tag && ['blue', 'msme', 'div'].includes(F.tag)) return null;
+  if (F.tag === 'white') {
+    if (type === 'internship') return null;
     q.exclude_job_type = 'internship';
   }
-  if (want.type) q.job_type = want.type;
+  if (type) q.job_type = type;
+
+  // "5" to "2" is read as 2 to 5
+  let emin = yearsOf(F.min);
+  let emax = yearsOf(F.max);
+  if (emin !== undefined && emax !== undefined && emin > emax) [emin, emax] = [emax, emin];
+  if (emin !== undefined) q.experience_min = emin;
+  if (emax !== undefined) q.experience_max = emax;
 
   if (F.smin) q.salary_min = Math.round(+F.smin * 100000);
   if (F.smax) q.salary_max = Math.round(+F.smax * 100000);

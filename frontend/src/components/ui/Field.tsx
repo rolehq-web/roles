@@ -25,11 +25,11 @@ export function Field({ label, hint, style, className, id, ...input }: Wrap & In
   );
 }
 
-export function TextAreaField({ label, hint, style, id, ...input }: Wrap & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function TextAreaField({ label, hint, style, className, id, ...input }: Wrap & TextareaHTMLAttributes<HTMLTextAreaElement>) {
   const auto = useId();
   const fid = id || auto;
   return (
-    <div className="fld" style={style}>
+    <div className={className ? 'fld ' + className : 'fld'} style={style}>
       <label htmlFor={fid}>{label}</label>
       <textarea id={fid} {...input} />
       {hint && (

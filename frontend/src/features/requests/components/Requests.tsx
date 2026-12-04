@@ -7,6 +7,7 @@ import { useApp, findProfile, type AppState } from '@/store/app-store';
 import type { ReceivedRequest } from '@/constants/demo-data';
 import type { Role } from '@/types/api';
 import { ProfileView } from '@/features/profile/components/ProfileView';
+import { useMatchingSync } from '@/features/matching/hooks';
 
 type Sort = AppState['reqSort'];
 
@@ -16,6 +17,7 @@ function availDays(s: AppState, role: Role, r: ReceivedRequest): number {
   return isNaN(n) ? 0 : n;
 }
 function availText(s: AppState, role: Role, r: ReceivedRequest) {
+  if (findProfile(s, r.id)?.live) return ''; // not on backend cards yet
   const n = availDays(s, role, r);
   return role === 'candidate' ? 'Wants a start within ' + n + ' days' : n === 0 ? 'Available immediately' : 'Available in ' + n + ' days';
 }
@@ -35,8 +37,8 @@ function SortMenu() {
   const opts: Array<[Sort, string, string]> = [
     ['expiry', 'Expiry', 'Soonest to expire first, most time left last'],
     ['fit', 'Fit %', 'Highest match first, lowest last'],
-    ['avail', 'Availability', role === 'candidate' ? 'Earliest start first, latest last' : 'Available soonest first, latest last'],
   ];
+  void role;
   const cur = opts.find((o) => o[0] === sort);
   return (
     <div className={open ? 'sortw open' : 'sortw'} ref={box}>
@@ -70,6 +72,7 @@ const scrollTop = () => document.getElementById('main')?.scrollTo({ top: 0 });
 
 export function Requests() {
   const role = useRole();
+  const loaded = useMatchingSync();
   const s = useApp();
   const { reqTab: tab, reqOpen, reqJob, set } = s;
   const inl = s.req[role];
@@ -119,6 +122,12 @@ export function Requests() {
           You cannot withdraw a sent request. A request expires after 15 days if nobody answers.
         </div>
         <div className="mt16" style={{ maxWidth: 820 }}>
+          {!out.length && (
+            <div className="panel" style={{ textAlign: 'center', padding: 50 }}>
+              <div className="h-m">{loaded ? 'No requests sent yet' : 'Loading…'}</div>
+              {loaded && <p className="sub mt8">Swipe right on Discover to send one.</p>}
+            </div>
+          )}
           {out.map((o) => {
             const p = findProfile(s, o.id);
             if (!p) return null;
@@ -130,9 +139,9 @@ export function Requests() {
                     <div className="nm">{p.name}</div>
                     <div className="rl">{role === 'candidate' ? p.role : p.sub}</div>
                   </div>
-                  <span className="stl sent">
+                  <span className={'stl ' + (o.status === 'declined' || o.status === 'expired' ? 'recv' : 'sent')}>
                     <i />
-                    Waiting
+                    {o.status === 'declined' ? 'Declined' : o.status === 'expired' ? 'Expired' : 'Waiting'}
                   </span>
                 </div>
                 <div className="mt8" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
@@ -150,7 +159,7 @@ export function Requests() {
       <div className="wrap">
         {header}
         <div className="panel mt24" style={{ textAlign: 'center', padding: 60 }}>
-          <div className="h-m">Nothing waiting</div>
+          <div className="h-m">{loaded ? 'Nothing waiting' : 'Loading…'}</div>
           <p className="sub mt8">New requests land here.</p>
         </div>
       </div>
@@ -270,7 +279,8 @@ export function Requests() {
                 </div>
                 <p className="rl mt8">{r.d}</p>
                 <div className="mt8 muted" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
-                  Received {15 - r.exp} day{15 - r.exp === 1 ? '' : 's'} ago · Expires in {r.exp} days · {availText(s, role, r)}
+                  Received {15 - r.exp} day{15 - r.exp === 1 ? '' : 's'} ago · Expires in {r.exp} day{r.exp === 1 ? '' : 's'}
+                  {availText(s, role, r) ? ' · ' + availText(s, role, r) : ''}
                 </div>
               </button>
             );

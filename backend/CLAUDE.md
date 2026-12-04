@@ -127,6 +127,8 @@ All of them take effect on the next request.
 | `hashOtp(otp)` / `otpMatches(otp, savedHash)` | Keyed hash (`OTP_SECRET`) for saving a code; constant-time comparison for checking it |
 | `hashTarget(text)` / `hashPhone(country_code, mobile_number)` | Keyed hash of where a code goes (email / mobile number): what `otp_codes.target_hash` holds, so unverified numbers and emails are never stored |
 | `encryptFile(buffer)` / `decryptFile(buffer)` | AES-256-GCM with `FILE_ENCRYPTION_KEY`, for private documents on disk |
+| `fileTypeOf(file)` / `cleanFileName(name)` | The real type of an uploaded file from its first bytes (`constant.FILE_SIGNATURES`; `null` when the name and the bytes disagree); the uploaded name made safe to show back |
+| `saveEncryptedFile(userId, buffer)` / `copyEncryptedFile(userId, storedName)` / `readEncryptedFile(storedName)` / `removeFiles(storedNames)` | Private files under `DOCUMENT_DIR/<user id>/<random>.bin` (verification documents and resumes). A missing file is fine for `removeFiles` |
 | `saveDeviceLogin(userId, device, client?)` | Logs the user in on one device and returns `{ token, device_uid }`. `device` = the `deviceFields` plus `ip` and `user_agent`. Same `device_uid` again → that device's row gets the new token (the old one stops working). Pass the transaction's `client` inside a transaction |
 | `hashToken(token)` | SHA-256 of a login token (what `user_devices.token_hash` holds) |
 | `sendSms(phone, message)` | Not sent outside production. **In production it throws until an SMS provider is connected** (TODO in `common.js`) |
@@ -206,7 +208,7 @@ All tables are in `database/schema.sql`: run it once on an empty database (`psql
 | `otp_codes` | One-time codes (`purpose`: `signup` / `phone_change` SMS; `signup_email` / `work_email` / `forgot_password` / `email_change` email), a table of their own. **No mobile number or email is stored here**, only `target_hash` (keyed hash of it), `user_id` (when asked for while logged in), a keyed hash of the code, `attempts`, `expires_at`, `used_at`. Only the newest code for a number is accepted. Old rows will be deleted by a cron job added after deployment |
 | `user_consents` | What each user agreed to (`age_18_plus`, `terms_privacy`, `reference_check` at sign-up; `face_match` only on rows saved before the face match was dropped), with `version`, IP, user agent and `created_at` (when accepted) |
 | `verification_steps` | One row per verification step a user did: `step_key`, `status` (`submitted` / `verified` / `rejected`), `doc_type` (institution), `business_type` (company registration), `client_name` / `client_email` (client attestation), `domain`, `work_email` (unique across accounts), `provider` (identity), Doing a step again updates its row. `verified` / `rejected` are set by automatic checks (identity provider, domain, work email), and all submitted steps become `verified` when the document check after Submit passes (`scripts/reviewVerification.js`) |
-| `jobs` | Job listings posted by recruiters (`employer_id`): `title`, `company_name`, `location`, `job_type`, `work_mode`, `salary_min` / `salary_max` (₹ per year, optional), `description`. `is_active = 0` = closed (not listed, no applications). Trigram (`pg_trgm`) GIN indexes on `title`, `company_name`, `location` for the "contains" search |
+| `jobs` | Job listings posted by recruiters (`employer_id`): `title`, `company_name`, `location`, `job_type`, `work_mode`, `salary_min` / `salary_max` (₹ per year, optional), `experience_min` / `experience_max` (years, optional; imported jobs filled from "Experience: 2-5 Yrs"), `description`. `is_active = 0` = closed (not listed, no applications). Trigram (`pg_trgm`) GIN indexes on `title`, `company_name`, `location` for the "contains" search |
 | `job_applications` | A job seeker (`candidate_id`) applied for a job: `status` (`applied` / `shortlisted` / `rejected` / `hired`; only `applied` used so far). One per job per job seeker (unique `job_id + candidate_id`) |
 | `candidate_profiles` | A job seeker's profile card (one per user): `full_name`, `headline`, `city`, `experience` / `education` / `skills` (JSONB), `strengths`, `growth_areas`, `source` (`auto` / `manual`), `status` (`draft` / `published`), `about`, `certifications` / `projects` (JSONB), `disability` (written by the job seeker only), `date_of_birth` / `gender` (DigiLocker only, never written by the API), `extracted` (the last build's result), `build_status` (`building` / `done` / `failed`), `build_error`, `build_started_at`, `docs_hash`, `published_at`. Experience / education / certification entries carry `from_documents` (set by the server only). Migrations: `002`, `003`, `004` |
 | `verification_documents` | The files of a step: `original_name`, `stored_name` (encrypted file in `storage/documents`), `file_type`, `size_bytes`, `sha256`. The same file can't be used twice by one user (unique `user_id + sha256`). Replacing a step's files marks the old rows deleted and removes the old files |
@@ -278,7 +280,9 @@ Sign-up matches the mockup's "Create your account" screen: Name, Email + "Send c
 
 ## Account APIs (`/api/v1/account`, both roles, logged in)
 
-Each change asks for the current password (`checkPassword`: wrong guesses count towards the login lock). All five share one per-IP limit (`constant.RATE_LIMITS.ACCOUNT`, 20 / 15 min); the codes also have the per-number / per-email limits of `config/otp.js`.
+**Settings** (Account page): `GET /settings` → `{ ghost_mode, candidate_type, company_type, verification: { status, due_at }, profile, resumes }`; `profile` (`{ status: null | draft | published, headline, city }`) and `resumes` (`{ count, default_name }`) are for job seekers only, `null` for recruiters. `PUT /ghost-mode` `{ on: boolean }` saves `users.ghost_mode` (job seekers hidden from every deck, recruiters not hiring; nothing reads it on the server yet). Migration: `006_resumes_and_ghost_mode.sql`.
+
+Each change below asks for the current password (`checkPassword`: wrong guesses count towards the login lock). All five share one per-IP limit (`constant.RATE_LIMITS.ACCOUNT`, 20 / 15 min); the codes also have the per-number / per-email limits of `config/otp.js`.
 
 | Method | Path | Body |
 | --- | --- | --- |
@@ -288,7 +292,7 @@ Each change asks for the current password (`checkPassword`: wrong guesses count 
 | POST | `/phone/verify` | `country_code`, `mobile_number`, `otp`, `password` → `{ user }` |
 | DELETE | `/` | `password` → deletes the account |
 
-**Delete account** (one transaction): `users.is_deleted = 1` (the email and number can sign up again), every device logged out, the user's `verification_steps`, `verification_documents` and `candidate_profiles` soft-deleted (`extracted` cleared), their `job_applications` deleted, their open `jobs` closed (job list cache cleared). After the commit the folder `storage/documents/<user id>` is erased from disk. Migration: `005_email_codes_and_account.sql`.
+**Delete account** (one transaction): `users.is_deleted = 1` (the email and number can sign up again), every device logged out, the user's `verification_steps`, `verification_documents`, `candidate_resumes` and `candidate_profiles` soft-deleted (`extracted` cleared), their `job_applications` deleted, their open `jobs` closed (job list cache cleared). After the commit the folder `storage/documents/<user id>` is erased from disk, and the Cloudinary folder `resumes/<user id>/`. Migration: `005_email_codes_and_account.sql`.
 
 **login:** returns the same as signup: `data = { token, device_uid, is_steps, next_step, current_step, user }`, so a user who closed the app mid-verification continues where they left off (see "Where the app opens" below). A wrong email and a wrong password get the same message (and take the same time). 5 wrong passwords in a row lock the account for 15 minutes (`rest_login_locked`).
 
@@ -358,13 +362,13 @@ Visitors see jobs on the home page and the jobs page without signing up. **Apply
 | GET | `/guest/facets` | anyone, same limit | → `{ total, locations, companies: [{ name, jobs, job_types, cities }] }` |
 | GET | `/guest/:id` | anyone, same limit | → `{ job }`, or code 3 when the job isn't listed |
 | POST | `/:id/apply` | job seekers, verified | – → `{ application: { id, job_id, status, applied_at } }`; again → `rest_already_applied` |
-| POST | `/` | recruiters, verified | `title`, `company_name`, `location`, `job_type` (`full_time` / `part_time` / `freelance` / `internship`), `work_mode` (`onsite` / `remote` / `hybrid`), optional `salary_min`, `salary_max` (≥ min), `description` → `{ job }` |
+| POST | `/` | recruiters, verified | `title`, `company_name`, `location`, `job_type` (`full_time` / `part_time` / `freelance` / `internship`), `work_mode` (`onsite` / `remote` / `hybrid`), optional `salary_min`, `salary_max` (≥ min), optional `experience_min`, `experience_max` (years, ≥ min), `description` → `{ job }` |
 
 Listed jobs are open, not deleted, and posted by a recruiter who isn't blocked or deleted. Job fields never include the recruiter's contact details. A recruiter may post with full access (`active`), or as a founder in `limited_access` up to `FOUNDER_STAGE_LIMITS[stage - 1].job_listings` open jobs (`rest_job_limit_reached`); the user row is locked while posting, so two posts at once can't pass the limit.
 
-`GET /jobs/guest` takes more filters (`location`, `company`, `exclude_job_type`, `salary_min` / `salary_max`, `ids`, `sort`), returns the page and the total from one query (`COUNT(*) OVER()`), and `GET /jobs/guest/facets` returns the total, the cities and the companies for the filters and the companies page. Both answers are cached in memory for `constant.JOB_LIST_CACHE_SECONDS` (per server process); posting a job clears the cache.
+`GET /jobs/guest` takes more filters (`location`, `company`, `exclude_job_type`, `salary_min` / `salary_max`, `experience_min` / `experience_max` (years: jobs whose range reaches into it; jobs that don't state it are left out), `ids`, `sort` = `new` / `salary` / `experience`), returns the page and the total from one query (`COUNT(*) OVER()`), and `GET /jobs/guest/facets` returns the total, the cities and the companies for the filters and the companies page. Both answers are cached in memory for `constant.JOB_LIST_CACHE_SECONDS` (per server process); posting a job clears the cache.
 
-Database changes for an existing database: `database/migrations/001_jobs.sql`, `002_candidate_profiles.sql`, `003_profile_build_and_job_search.sql` (all already in `schema.sql`).
+Database changes for an existing database: `database/migrations/001_jobs.sql` … `007_cloudinary_resumes.sql` (all already in `schema.sql`).
 
 ## Profile card APIs (`/api/v1/profile`)
 
@@ -379,6 +383,60 @@ After Submit a job seeker is on `build_profile`, and Submit starts building thei
 **Verified badge:** an entry gets `verified: true` only when it comes from the documents (`from_documents`) **and** `users.verification_status` is `verified`. The server decides `from_documents` on every save by comparing each entry with `extracted` (what the resume said): an entry changed or added by hand is self-declared. Whatever `from_documents` / `verified` the app sends is stripped (`validateJoi` `stripUnknown`).
 
 Nothing leaves the server. Never read identity or institution documents for the card, and never save or log the extracted text.
+
+## Resume APIs (`/api/v1/resumes`, job seekers, logged in)
+
+Account → Resumes. **Uploads go to Cloudinary** (`config/cloudinary.js`, `CLOUDINARY_*` in `.env`), straight from the browser:
+1. `POST /upload-signature` `{ file_type }` → the server signs the upload (folder `resumes/<user id>`, a random `public_id` it picks, `type: authenticated`) and answers `{ upload_url, api_key, signature, folder, public_id, timestamp, type, max_mb }`. The API secret never leaves the server.
+2. The browser posts the file and those fields to `upload_url` (Cloudinary, `raw` resource type).
+3. `POST /` with Cloudinary's answer `{ public_id, version, signature }` plus `file_name`, `name`, `tags`. The server checks the signature (SHA-1 of `public_id` + `version` + secret: the answer really came from Cloudinary) and that `public_id` is in the user's folder, reads the file once to check its real type from the bytes, its size and that it isn't saved already, then saves `cloudinary_public_id` and `file_url` (`storage = cloudinary`). A refused file is removed from Cloudinary again.
+
+Files are `authenticated`: their link doesn't open without a signature, so a resume is never public. **Open** = `GET /:id/link` → `{ url, expires_in_seconds }`: a Cloudinary download link that works for `CLOUDINARY.LINK_SECONDS` (`attachment: false`, so a PDF shows in the browser); `url` is null while the file is still on this server. Resumes copied from verification are moved to Cloudinary the next time the list is read (`moveLocalResumesToCloudinary`; a file that fails stays here and is tried again). Uploads that never reach step 3 stay on Cloudinary (no cleanup job yet).
+
+Type `constant.RESUMES.TYPES` (PDF, DOC, DOCX, up to `MAX_MB` 5), at most `RESUMES.MAX` (10) per job seeker, the same file only once (`uq_candidate_resumes_file`). One default per job seeker (`uq_candidate_resumes_default`): a new upload becomes the default; deleting the default makes the newest one left the default. Every write locks the user's row, so two requests at once can't leave two defaults. Every answer is the whole list: `{ resumes: [{ id, name, tags, file_name, file_type, size_bytes, is_default, from_verification, uploaded_at }], limits: { max, max_mb, types } }`.
+
+**From verification:** the PDF / Word files of the steps in `RESUMES.IMPORT_STEPS` (`resume`, `resume_docs`) are copied in on this server (a new encrypted copy under `storage/documents/<user id>/`, `storage = local`, `document_id` set) the first time the list or Settings is read (`importVerificationResumes`). A copy the job seeker deleted is never copied in again.
+
+| Method | Path | Body |
+| --- | --- | --- |
+| GET | `/` | – |
+| POST | `/upload-signature` | `file_type` (pdf / doc / docx) → the signed upload fields; `rest_resume_upload_unavailable` (Cloudinary not set up), `rest_resume_limit` |
+| POST | `/` | `public_id`, `version`, `signature` (Cloudinary's answer), `file_name`, `name` (≤ 64, the file name when empty), `tags` ("Product Design, Figma": ≤ 5, each ≤ 32) → `rest_resume_uploaded`; `rest_resume_upload_invalid`, `rest_resume_duplicate`, `rest_resume_limit` (`{ max }`), `rest_file_type_not_allowed`, `rest_file_too_large` |
+| PUT | `/:id/default` | – → `rest_resume_default_set` |
+| DELETE | `/:id` | – → `rest_resume_deleted` (the file is erased, here or on Cloudinary) |
+| GET | `/:id/link` | – → `{ url, expires_in_seconds }` (Cloudinary, a few minutes) |
+| GET | `/:id/file` | – → the file itself (`Content-Disposition: inline`), not JSON. The frontend proxy passes `content-disposition` through |
+
+Another user's id, or a deleted one, is `rest_resume_not_found`.
+
+## Matching APIs (`/api/v1/matching`, both roles, in the app)
+
+Discover → request → match (`modules/v1/module/matchingModule.js`, tables `swipes`, `match_requests`, `matches`, migration `009_matching.sql`). Job seekers swipe on **jobs**; recruiters swipe on **job seekers for one of their jobs**. Every row is about one job seeker and one job (the recruiter is the job's owner). Only jobs of real recruiters are in Discover: jobs of `MATCHING.IMPORTED_JOBS_EMAIL` (imported from job sites) stay in Jobs (Apply), since nobody would answer a request. In the app = job seekers on `build_profile` / `active`, recruiters on `active` / `limited_access` (else `rest_verification_required`).
+
+- **Deck** (`GET /deck`, recruiters `?job_id=`, their newest open job when missing): job seekers get open requestable jobs of recruiters not in ghost mode; recruiters get published cards of job seekers not in ghost mode. Already passed, requested (live or declined) or matched cards are left out. The newest `MATCHING.DECK_POOL` are scored with `config/fitScore.js` (0–100 from skills, titles, years, place, kind of job; missing data counts as half) and the best `DECK_SIZE` come back. `can_request` = the job seeker has a published card (needed to send a request).
+- **Swipe** (`POST /swipe` `{ job_id, candidate_id (recruiters), action: pass | request }`): pass → `swipes`; request → `match_requests` (`expires_at` = +`REQUEST_DAYS` 15). The other side having asked already → their request is accepted and it is a match at once (`rest_matched`, `{ match }`). A pair + job is locked with `pg_advisory_xact_lock` so two swipes at the same moment can't both insert. Refused: a request declined before (`rest_request_declined_before`), already sent, already matched, a job that isn't the recruiter's / not open (`rest_match_job_not_found`), a job seeker without a published card (`rest_match_profile_required`).
+- **Requests** (`GET /requests?box=received|sent`; `POST /requests/:id/accept` → `{ match }`, `/decline`): only the side a request was sent to may answer it. Pending requests past `expires_at` become `expired` when a user's requests are read and every night (cron, `expireRequests`).
+- **Matches** (`GET /matches`): only here do names, email, phone (and DigiLocker details, disability, project links) appear; job seekers see the recruiter's name and contact. `GET /matches/:id/resume` (recruiters): the job seeker's default resume (`sendDefaultResume`: a Cloudinary link or the file).
+- **Passes** (`GET /passes`, `DELETE /passes/:id`): Matches → Rejected, with undo.
+
+Cards: `{ card_id: "job-<id>", kind: "job", job, company_verified, fit: { score, parts }, recruiter }` and `{ card_id: "c<user id>-j<job id>", kind: "candidate", candidate_id, job, fit, person }`. Before a match `person` has no `full_name`, `email`, `phone`, `date_of_birth`, `gender`, `disability`, and project links are null. Recruiters' open jobs with their pending requests: `GET /api/v1/jobs/mine`. Credits are still counted in the app (not on the server yet).
+
+## Chat APIs (`/api/v1/chats`, both roles)
+
+One thread per match (`:id` = `matches.id`; `chatModule.js`, table `chat_messages`, migration `010_chat.sql`). Only the match's two sides can read or write it (anyone else: `rest_chat_not_found`). A closed match (an account was deleted) is read-only (`rest_chat_closed`).
+
+- **Fast list:** `matches` keeps `last_message_id` / `last_message_at` and each side's read pointer (`candidate_read_id`, `employer_read_id`). `GET /` returns every chat with its last message and unread count in one query: unread = the other side's messages with `id >` your read id, counted on the `(match_id, id)` index. Newest conversation first (`idx_matches_*_chat`).
+- **Messages:** `GET /:id/messages` = the newest `CHAT.PAGE` (50), oldest → newest, `has_more`; `?before=<id>` older ones (scrolling up), `?after=<id>` newer ones (the app polls every 4 s while a chat is open). `seen_up_to` = the other side has read your messages up to that id.
+- **Send:** `POST /:id/messages` `{ text }` (≤ 2000) or, job seekers, `{ resume: true }` (opens their current default resume). `POST /:id/files` form-data `file`: PDF, JPG, PNG, DOC, DOCX up to `CHAT.FILE_MB` (10), type checked from the bytes; kept on Cloudinary in `chats/<match id>` (private) or, until Cloudinary is set up, encrypted under `storage/documents/<sender id>/`. Saving a message moves `last_message_*` and the sender's read pointer in one transaction with the match row locked.
+- **Open a file:** `GET /:id/messages/:messageId/file` → `{ url }` (Cloudinary, a few minutes) or the file. **Read:** `POST /:id/read` `{ message_id }` (only moves forward, never past the last message).
+
+Deleting an account closes its matches, expires its pending requests and hides the messages it sent (their Cloudinary files are removed).
+
+## Card files and reports
+
+**Files on the card** (`profile_files`, migration `011_profile_files.sql`): `POST /api/v1/profile/files` form-data `file` + `purpose` (`proof` = "Add proof" for an experience / education / certification entry; `project` = a case study, project or research paper). PDF, JPG, PNG, DOC, DOCX up to `PROFILE_FILES.MAX_MB` (10), type checked from the bytes, kept on Cloudinary in `profiles/<user id>` (private). Answers `{ file: { id, name, type, size } }`; the app puts the id on the entry (`proof_file_id`) or project (`file_id`) and saves the card with `PUT /profile`, which keeps only ids that are the user's own (`keepOwnFiles`). `GET /api/v1/profile/files/:id` opens one for its owner or a recruiter matched with them (`{ url }` or the file). Before a match, recruiters' cards have no project `file_id`. Uploaded proof is for the team to check; an entry shows Verified only when it came from the documents and the documents passed the check.
+
+**Reports** (`reports`, migration `012_reports.sql`): `POST /api/v1/reports` `{ job_id | candidate_id (or neither, from the Help center), reason: fee | fake | abuse | other, note? }`. A job reports its recruiter. One open report per person and account: reporting again updates it. Nobody is frozen automatically; the team reviews (`status`).
 
 ## Coding rules for this backend
 

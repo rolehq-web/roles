@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRole } from '@/store/session-store';
 import { closeModal, openModal, toast } from '@/store/ui-store';
-import { useApp, findProfile, getCreditLimit, saveCreditLimit, dayIndex, markSendOk } from '@/store/app-store';
+import { useApp, findProfile, getCreditLimit, saveCreditLimit, dayIndex, markSendOk, NOBODY } from '@/store/app-store';
 import { decideFromOutside } from '@/features/discover/lib/deck-bus';
 import type { ModalProps } from '@/components/modals/ModalRoot';
 
@@ -17,7 +17,7 @@ function Cancel({ label = 'Cancel' }: { label?: string }) {
   );
 }
 
-const useP = (arg: ModalProps['arg']) => useApp((s) => findProfile(s, String(arg ?? '')) || s.people[0]);
+const useP = (arg: ModalProps['arg']) => useApp((s) => findProfile(s, String(arg ?? '')) || NOBODY);
 
 export function NotesModal({ arg }: ModalProps) {
   const x = useP(arg);

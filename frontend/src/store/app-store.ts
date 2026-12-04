@@ -1,14 +1,16 @@
 'use client';
-/* State of the in-app demo screens (discover, requests, matches, chat, invite…).
-   These screens have no backend API yet, so this store plays the backend's part.
+/* State of the in-app screens. Discover, Requests and Matches come from the backend (syncMatching: /matching APIs);
+   the rest (chat, invite, meetings…) has no backend API yet, so this store plays the backend's part.
    Keyed by role where the job seeker and the recruiter each have their own copy. */
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
-import {
-  COMPANIES, PEOPLE, REQ_SEED, SENT_SEED, RESUMES_SEED, ROLES_SEED, SALARY, FILTERS,
-  type Profile, type ReceivedRequest, type SentRequest, type RoleRow,
-} from '@/constants/demo-data';
-import type { Role } from '@/types/api';
+import { ROLES_SEED, SALARY, FILTERS, type Profile, type ReceivedRequest, type SentRequest, type RoleRow } from '@/constants/demo-data';
+import type { MatchCard, MatchRequest, MyJob, Role } from '@/types/api';
+import { matchingService } from '@/services/matching.service';
+import { chatService } from '@/services/chat.service';
+import { errMsg } from '@/services/api-client';
+import { cardToProfile } from '@/features/matching/lib/cards';
+import { expText, JOB_TYPE, payText } from '@/features/jobs/lib/job-utils';
 import { useSession } from './session-store';
 import { closeModal, toast, openModal, useUi } from './ui-store';
 import { navigate } from '@/lib/navigation';
@@ -31,6 +33,29 @@ export interface Msg {
   file?: AttachedFile;
   who?: string;
   role?: string;
+  /** Backend messages: their id, the match (thread) they belong to, whether you sent them, and when. */
+  id?: number;
+  matchId?: number;
+  mine?: boolean;
+  at?: string;
+  /** A shared resume (opened through the chat API, never a stored link). */
+  resume?: boolean;
+}
+
+/** A backend chat thread (one per match), by the match's card id. */
+export interface LiveChat {
+  matchId: number;
+  status: 'active' | 'closed';
+  unread: number;
+  preview: string;
+  updatedAt: string;
+  /** Newest message loaded (polling asks for newer ones) and oldest (scrolling up asks for older). */
+  lastId: number;
+  oldestId: number;
+  hasMore: boolean;
+  loaded: boolean;
+  /** The other side has read your messages up to this id. */
+  seenUpTo: number;
 }
 
 export interface SysNote {
@@ -69,8 +94,6 @@ export interface AppState {
   req: ByRole<ReceivedRequest[]>;
   sent: ByRole<SentRequest[]>;
   roles: RoleRow[];
-  resumes: typeof RESUMES_SEED;
-
   idx: ByRole<number>;
   mIdx: ByRole<number>;
   seen: ByRole<string[]>;
@@ -123,6 +146,21 @@ export interface AppState {
   editJob: number | null;
   /** Discover search box. */
   srchOpen: boolean;
+
+  /** Discover / Requests / Matches from the backend. */
+  live: {
+    loaded: ByRole<boolean>;
+    /** Card ids of the Discover deck, best fit first. */
+    deck: ByRole<string[]>;
+    /** Job seekers: a published card is needed to send a request. */
+    canRequest: boolean;
+    /** Recruiters: the job they are hiring for on Discover, and the job id of each row of `roles`. */
+    jobId: number | null;
+    roleIds: number[];
+    /** Chats by card id, newest conversation first in chatOrder. */
+    chats: Record<string, LiveChat>;
+    chatOrder: string[];
+  };
 }
 
 export type AppActions = {
@@ -169,18 +207,23 @@ export function findProfile(s: Pick<AppState, 'people' | 'companies'>, id: strin
 }
 export const isCompany = (s: Pick<AppState, 'companies'>, x: Profile | undefined) => !!x && s.companies.some((c) => c.id === x.id);
 
-/** Profiles the user swipes through: companies for job seekers, job seekers for recruiters. */
+/** Every card the user has: jobs for job seekers, job seekers for recruiters (deck, requests and matches). */
 export function allDeck(s: AppState, r: Role): Profile[] {
   return r === 'candidate' ? s.companies : s.people;
 }
 export function ghostCo(s: AppState, r: Role, x: Profile | undefined) {
   return r === 'candidate' && x?.id === 'meraki' && s.ghostE;
 }
+/** The Discover deck (from the backend), best fit first. */
 export function deckOf(s: AppState, r: Role): Profile[] {
   const sn = s.seen[r];
-  return allDeck(s, r).filter((x) => !ghostCo(s, r, x) && sn.indexOf(x.id) < 0);
+  return s.live.deck[r].map((id) => findProfile(s, id)).filter((x): x is Profile => !!x && sn.indexOf(x.id) < 0);
 }
+
+/** Stands in when a profile is not loaded (a link to a card that is gone): never a real person. */
+export const NOBODY: Profile = { id: '', ini: '?', name: 'This profile', sub: '', fit: 0, color: 'var(--ink-600)', desc: '', stats: [], tags: [], strengths: '', growth: '', ref: '', role: '' };
 export function isClosedChat(s: AppState, r: Role, id: string) {
+  if (s.live.chats[id]) return s.live.chats[id].status === 'closed';
   return r === 'employer' ? !!s.nh[id] : !!s.nhC[id];
 }
 export function anyHired(s: AppState) {
@@ -200,6 +243,11 @@ export function weekStart() {
   d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() - k);
   return d.getTime();
+}
+/** When this week's free Credits reset: next Monday, 00:00 ("Mon 7 Dec"). */
+export function creditsResetText() {
+  const d = new Date(weekStart() + 7 * 864e5);
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
 }
 export const dayIndex = () => (new Date().getDay() + 6) % 7;
 export function getCreditLimit(): CreditLimit {
@@ -244,28 +292,24 @@ const FRIENDS: Array<[string, FriendState]> = [['Meera Iyer', 'verified'], ['Kab
 function initialState(): AppState {
   return {
     credits: CANDIDATE_WEEKLY,
-    people: clone(PEOPLE),
-    companies: clone(COMPANIES),
-    req: clone(REQ_SEED),
-    sent: clone(SENT_SEED),
+    people: [],
+    companies: [],
+    req: { candidate: [], employer: [] },
+    sent: { candidate: [], employer: [] },
     roles: [...clone(ROLES_SEED), ...lsGet<RoleRow[]>('role_jobs', [])],
-    resumes: clone(RESUMES_SEED),
     idx: { candidate: 0, employer: 0 },
     mIdx: { candidate: 0, employer: 0 },
     seen: { candidate: [], employer: [] },
     rejected: { candidate: [], employer: [] },
-    matched: { candidate: ['meraki', 'kaleido', 'northline', 'supari'], employer: ['aarav', 'priya', 'kabir', 'zoya', 'ananya'] },
+    matched: { candidate: [], employer: [] },
     reqSel: { candidate: 0, employer: 0 },
     reqTab: 'in',
     reqSort: 'auto',
     reqOpen: null,
     reqJob: null,
     mTab: 'cards',
-    chatSel: { candidate: 'role', employer: 'aarav' },
-    threads: {
-      candidate: { role: [], meraki: [{ k: 'them', text: 'Thank you for connecting. Shall we find a time this week?' }] },
-      employer: { role: [], aarav: [{ k: 'them', text: 'Thank you for connecting. I am free for a call any afternoon this week.' }] },
-    },
+    chatSel: { candidate: 'role', employer: 'role' },
+    threads: { candidate: { role: [] }, employer: { role: [] } },
     sys: {
       candidate: [
         { title: 'Welcome to rôle.', text: 'Your profile is verified. You get 10 free Credits every week. Browsing is free. A request costs 1 Credit.' },
@@ -305,6 +349,7 @@ function initialState(): AppState {
     jd: 0,
     editJob: null,
     srchOpen: false,
+    live: { loaded: { candidate: false, employer: false }, deck: { candidate: [], employer: [] }, canRequest: false, jobId: null, roleIds: [], chats: {}, chatOrder: [] },
   };
 }
 
@@ -346,6 +391,12 @@ export const useApp = create<AppState & AppActions>()(
       markSendOk(r);
       const s = get();
       const x = findProfile(s, id);
+      if (x?.live) {
+        if (r === 'candidate' && !s.live.canRequest) return toastPublishFirst();
+        if (!get().spendCredit(id)) return;
+        void liveSwipe(x, 'right');
+        return;
+      }
       if (!get().spendCredit(id)) return;
       if (r === 'candidate' && x && s.sent.candidate.every((q) => q.id !== x.id))
         set((d) => {
@@ -363,6 +414,10 @@ export const useApp = create<AppState & AppActions>()(
       const r = role();
       const x = findProfile(get(), id);
       if (!x) return;
+      if (x.live) {
+        void liveSwipe(x, dir);
+        return;
+      }
       set((d) => {
         if (dir === 'right') {
           if (d.sent[r].every((q) => q.id !== x.id)) d.sent[r].unshift({ id: x.id, st: 'Sent just now' });
@@ -379,6 +434,10 @@ export const useApp = create<AppState & AppActions>()(
 
     resetDeck: () => {
       const r = role();
+      if (get().live.loaded[r]) {
+        void syncMatching();
+        return;
+      }
       set((d) => {
         d.seen[r] = [];
         d.rejected[r] = [];
@@ -392,6 +451,11 @@ export const useApp = create<AppState & AppActions>()(
       const i = Math.min(s.reqSel[r], s.req[r].length - 1);
       const rq = s.req[r][i];
       if (!rq) return;
+      const live = findProfile(s, rq.id)?.live;
+      if (live?.requestId) {
+        void liveAnswer(rq.id, live.requestId, true);
+        return;
+      }
       set((d) => {
         d.req[r].splice(i, 1);
         if (d.matched[r].indexOf(rq.id) < 0) d.matched[r].push(rq.id);
@@ -409,6 +473,10 @@ export const useApp = create<AppState & AppActions>()(
       const rq = s.req[r][i];
       if (!rq) return;
       const p = findProfile(s, rq.id);
+      if (p?.live?.requestId) {
+        void liveAnswer(rq.id, p.live.requestId, false);
+        return;
+      }
       set((d) => {
         d.req[r].splice(i, 1);
         d.sys[r].push({ title: 'Request update', text: 'You rejected the request from ' + p?.name + '. They have been told so, gently, and thanked for their interest.' });
@@ -433,6 +501,11 @@ export const useApp = create<AppState & AppActions>()(
 
     undoReject: (id) => {
       const r = role();
+      const passId = findProfile(get(), id)?.live?.passId;
+      if (passId) {
+        void liveUndoPass(id, passId);
+        return;
+      }
       set((d) => {
         d.rejected[r] = d.rejected[r].filter((x) => x !== id);
       });
@@ -441,6 +514,11 @@ export const useApp = create<AppState & AppActions>()(
 
     ensureThread: (id) => {
       const r = role();
+      // a match's chat starts empty and loads from the backend
+      if (findProfile(get(), id)?.live) {
+        if (!get().threads[r][id]) set((d) => void (d.threads[r][id] = []));
+        return;
+      }
       if (!get().threads[r][id])
         set((d) => {
           d.threads[r][id] = [{ k: 'them', text: 'Thank you for connecting. Shall we find a time this week?' }];
@@ -459,6 +537,11 @@ export const useApp = create<AppState & AppActions>()(
     sendMsg: (text) => {
       const r = role();
       if (!text.trim()) return;
+      const chat = get().live.chats[get().chatSel[r]];
+      if (chat) {
+        void liveSendText(get().chatSel[r], chat.matchId, text.trim());
+        return;
+      }
       set((d) => {
         d.threads[r][d.chatSel[r]].push({ k: 'me', text: text.trim() });
       });
@@ -466,6 +549,12 @@ export const useApp = create<AppState & AppActions>()(
 
     attach: (kind) => {
       const r = role();
+      const chat = get().live.chats[get().chatSel[r]];
+      if (chat && kind === 'Resume from rôle.') {
+        set((d) => void (d.attachOpen = false));
+        void liveSendResume(get().chatSel[r], chat.matchId);
+        return;
+      }
       set((d) => {
         d.attachOpen = false;
         d.threads[r][d.chatSel[r]].push({ k: 'att', text: kind });
@@ -828,3 +917,398 @@ export function askSend(id: string) {
 }
 
 export { FILTERS };
+
+/* ---------- Discover / Requests / Matches from the backend ---------- */
+
+function toastPublishFirst() {
+  toast('Publish your profile card first.', 'Recruiters read your card before they answer. Open Edit profile and press Save.');
+}
+
+/** A recruiter's job as a row of `roles`: [title, details, pay, description, what is expected]. */
+function roleRow(j: MyJob): RoleRow {
+  const city = (j.location || 'India').split(/[,(]/)[0].trim();
+  const mode = { onsite: 'On-site', remote: 'Remote', hybrid: 'Hybrid' }[j.work_mode] || 'On-site';
+  return [j.title, [JOB_TYPE[j.job_type], city, city.toLowerCase() === mode.toLowerCase() ? null : mode].filter(Boolean).join(' · '), payText(j), j.description || '', 'Experience: ' + expText(j)];
+}
+
+const agoText = (iso: string) => {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 864e5);
+  return days <= 0 ? 'today' : days === 1 ? '1 day ago' : days + ' days ago';
+};
+
+/** The line under a received request. */
+function requestLine(card: MatchCard): string {
+  if (card.kind === 'job') return 'Wants to talk to you about the ' + card.job.title + ' rôle at ' + card.job.company_name + '.';
+  return 'Sent a request for your ' + card.job.title + ' rôle.';
+}
+
+function sentLine(q: MatchRequest): Pick<SentRequest, 'st' | 'status'> {
+  if (q.status === 'declined') return { st: 'Declined. They were thanked for their interest.', status: 'declined' };
+  if (q.status === 'expired') return { st: 'Expired after 15 days without an answer.', status: 'expired' };
+  return { st: 'Sent ' + agoText(q.created_at) + ' · expires in ' + q.days_left + ' day' + (q.days_left === 1 ? '' : 's'), status: 'pending' };
+}
+
+let syncing: Promise<void> | null = null;
+
+/**
+ * Loads the deck, both request boxes, the matches and the passed cards (and a recruiter's jobs) into the store.
+ * The screens call it when they open; swipes and answers update the store at once and call it again when needed.
+ */
+export function syncMatching(): Promise<void> {
+  if (syncing) return syncing;
+  syncing = (async () => {
+    const r = role();
+    let jobId = useApp.getState().live.jobId;
+    let myJobs: MyJob[] = [];
+    if (r === 'employer') {
+      const mj = await matchingService.myJobs();
+      myJobs = mj.code === 1 && mj.data ? mj.data.jobs : [];
+      if (!myJobs.some((j) => j.id === jobId)) jobId = myJobs[0]?.id ?? null;
+    }
+    const [deck, inbox, outbox, matches, passes] = await Promise.all([
+      matchingService.deck(jobId),
+      matchingService.requests('received'),
+      matchingService.requests('sent'),
+      matchingService.matches(),
+      matchingService.passes(),
+    ]);
+    if (deck.code !== 1) toast(errMsg(deck));
+
+    const profiles = new Map<string, Profile>();
+    const put = (p: Profile) => {
+      const old = profiles.get(p.id);
+      profiles.set(p.id, old ? { ...old, ...p, live: { ...old.live!, ...p.live! } } : p);
+    };
+    const cards = deck.data?.cards || [];
+    cards.forEach((c) => put(cardToProfile(c)));
+    const received = inbox.data?.requests || [];
+    const sent = outbox.data?.requests || [];
+    received.forEach((q) => put(cardToProfile(q.card, { requestId: q.id })));
+    sent.forEach((q) => put(cardToProfile(q.card, { requestId: q.id })));
+    (passes.data?.passes || []).forEach((p) => put(cardToProfile(p.card, { passId: p.id })));
+    // matches last: their cards carry the name and contact details
+    (matches.data?.matches || []).forEach((m) => put(cardToProfile(m.card, { matchId: m.id })));
+
+    const roleIds = myJobs.map((j) => j.id);
+    useApp.getState().set((d) => {
+      const list = [...profiles.values()];
+      if (r === 'candidate') d.companies = list;
+      else {
+        d.people = list;
+        d.roles = myJobs.map(roleRow);
+        d.live.roleIds = roleIds;
+        d.live.jobId = deck.data?.job_id ?? jobId;
+      }
+      d.live.deck[r] = cards.map((c) => c.card_id);
+      d.live.canRequest = !!deck.data?.can_request;
+      d.live.loaded[r] = true;
+      d.req[r] = received.map((q) => ({
+        id: q.card.card_id,
+        d: requestLine(q.card),
+        exp: q.days_left,
+        job: q.card.kind === 'candidate' ? roleIds.indexOf(q.card.job.id) : undefined,
+      }));
+      d.sent[r] = sent.map((q) => ({ id: q.card.card_id, ...sentLine(q) }));
+      d.matched[r] = (matches.data?.matches || []).map((m) => m.card.card_id);
+      d.rejected[r] = (passes.data?.passes || []).map((p) => p.card.card_id);
+      d.seen[r] = [];
+      d.idx[r] = 0;
+      if (d.reqSel[r] >= d.req[r].length) d.reqSel[r] = 0;
+    });
+  })().finally(() => {
+    syncing = null;
+  });
+  return syncing;
+}
+
+/** Recruiters: the job the Discover deck is for. */
+export function setHiringFor(jobId: number) {
+  useApp.getState().set((d) => void (d.live.jobId = jobId));
+  return syncMatching();
+}
+
+/** Puts a match into the store (its card now has the name and contact details) and opens the reveal. */
+function landMatch(oldId: string, match: { id: number; card: MatchCard }) {
+  const r = role();
+  const p = cardToProfile(match.card, { matchId: match.id });
+  useApp.getState().set((d) => {
+    const list = r === 'candidate' ? d.companies : d.people;
+    const i = list.findIndex((x) => x.id === oldId);
+    if (i >= 0) list[i] = p;
+    else list.push(p);
+    d.req[r] = d.req[r].filter((q) => q.id !== oldId);
+    d.sent[r] = d.sent[r].filter((q) => q.id !== oldId);
+    d.live.deck[r] = d.live.deck[r].filter((id) => id !== oldId);
+    if (d.matched[r].indexOf(p.id) < 0) d.matched[r].unshift(p.id);
+    d.rid = p.id;
+    d.reqOpen = null;
+  });
+  navigate(ROUTES.reveal);
+}
+
+/** A swipe (or "Send a request") on a backend card. The deck drops it at once; a refusal reloads everything. */
+async function liveSwipe(x: Profile, dir: 'left' | 'right') {
+  const r = role();
+  const live = x.live!;
+  useApp.getState().set((d) => {
+    d.live.deck[r] = d.live.deck[r].filter((id) => id !== x.id);
+    const n = d.live.deck[r].length;
+    d.idx[r] = n ? d.idx[r] % n : 0;
+  });
+  const j = await matchingService.swipe({ job_id: live.jobId, candidate_id: live.candidateId, action: dir === 'right' ? 'request' : 'pass' });
+  if (j.code !== 1 || !j.data) {
+    toast(errMsg(j));
+    void syncMatching();
+    return;
+  }
+  if (j.data.match) {
+    toast("It's a match with " + (r === 'candidate' ? x.name : 'this job seeker') + '.', 'They had asked you already. Their details are open now.');
+    landMatch(x.id, j.data.match);
+    return;
+  }
+  if (j.data.request) {
+    const q = j.data.request;
+    useApp.getState().set((d) => {
+      const list = r === 'candidate' ? d.companies : d.people;
+      const p = list.find((y) => y.id === x.id);
+      if (p?.live) p.live.requestId = q.id;
+      if (d.sent[r].every((y) => y.id !== x.id)) d.sent[r].unshift({ id: x.id, st: 'Sent just now · expires in ' + q.days_left + ' days', status: 'pending' });
+    });
+    toast(
+      'Request sent to ' + (r === 'candidate' ? x.name : 'this job seeker') + '.',
+      r === 'candidate' ? 'Filed under their ' + x.role + ' rôle. It used 1 Credit. ' + useApp.getState().credits + ' left this week.' : 'They have 15 days to reply. Track it in Requests.',
+    );
+    return;
+  }
+  // a pass: the Rejected tab needs its id to undo it
+  const passes = await matchingService.passes();
+  const found = passes.data?.passes.find((p) => p.card.card_id === x.id);
+  useApp.getState().set((d) => {
+    const list = r === 'candidate' ? d.companies : d.people;
+    const p = list.find((y) => y.id === x.id);
+    if (p?.live && found) p.live.passId = found.id;
+    if (d.rejected[r].indexOf(x.id) < 0) d.rejected[r].unshift(x.id);
+  });
+  toast((r === 'candidate' ? x.name : 'This job seeker') + ' was passed.', 'Nothing is sent to them. You can undo it in Matches → Rejected.');
+}
+
+/** Accept (a match) or decline a request sent to you. */
+async function liveAnswer(id: string, requestId: number, accept: boolean) {
+  const r = role();
+  const j = accept ? await matchingService.accept(requestId) : await matchingService.decline(requestId);
+  if (j.code !== 1) {
+    toast(errMsg(j));
+    void syncMatching();
+    return;
+  }
+  const match = accept ? (j.data as { match?: { id: number; card: MatchCard } } | undefined)?.match : undefined;
+  if (match) {
+    landMatch(id, match);
+    return;
+  }
+  useApp.getState().set((d) => {
+    d.req[r] = d.req[r].filter((q) => q.id !== id);
+    d.reqSel[r] = 0;
+    d.reqOpen = null;
+  });
+  toast('Request declined.', 'They are told so, gently, and thanked for their interest.');
+}
+
+async function liveUndoPass(id: string, passId: number) {
+  const r = role();
+  const j = await matchingService.undoPass(passId);
+  if (j.code !== 1) {
+    toast(errMsg(j));
+    return;
+  }
+  useApp.getState().set((d) => {
+    d.rejected[r] = d.rejected[r].filter((x) => x !== id);
+  });
+  toast('Restored to your deck.');
+  void syncMatching();
+}
+
+/* ---------- Chat from the backend (one thread per match) ---------- */
+
+/** A backend message as a thread line. */
+function toMsg(m: import('@/types/api').ChatMessage, matchId: number): Msg {
+  const base = { id: m.id, matchId, mine: m.mine, at: m.created_at };
+  if (m.kind === 'text') return { ...base, k: m.mine ? 'me' : 'them', text: m.text || '' };
+  if (m.kind === 'resume') return { ...base, k: 'attf', resume: true, file: { name: 'Resume', size: 0, img: false, url: '' } };
+  return { ...base, k: 'attf', file: { name: m.file!.name, size: m.file!.size, img: m.file!.type === 'jpg' || m.file!.type === 'png', url: '' } };
+}
+
+const previewOf = (m: Msg) => (m.k === 'attf' ? (m.resume ? 'Resume shared' : m.file?.name || 'File') : m.text || '');
+
+/** Adds messages to a thread (no doubles: polling and sending can return the same one). */
+function addMessages(id: string, matchId: number, list: Msg[], where: 'end' | 'start' = 'end') {
+  const r = role();
+  useApp.getState().set((d) => {
+    const t = d.threads[r][id] || (d.threads[r][id] = []);
+    const have = new Set(t.map((m) => m.id).filter(Boolean));
+    const fresh = list.filter((m) => !have.has(m.id));
+    if (where === 'end') t.push(...fresh);
+    else t.unshift(...fresh);
+    const c = d.live.chats[id];
+    if (c && fresh.length) {
+      const ids = t.map((m) => m.id || 0).filter(Boolean);
+      c.lastId = Math.max(c.lastId, ...ids);
+      c.oldestId = Math.min(...ids);
+      if (where === 'end') {
+        const last = fresh[fresh.length - 1];
+        c.preview = previewOf(last);
+        c.updatedAt = last.at || c.updatedAt;
+        d.live.chatOrder = [id, ...d.live.chatOrder.filter((x) => x !== id)];
+      }
+    }
+  });
+}
+
+/** The chat list: which matches have a thread, their unread counts and last message. */
+export async function syncChats() {
+  const j = await chatService.list();
+  if (j.code !== 1 || !j.data) return;
+  const r = role();
+  const chats = j.data.chats;
+  useApp.getState().set((d) => {
+    const next: Record<string, LiveChat> = {};
+    chats.forEach((c) => {
+      const old = d.live.chats[c.card_id];
+      next[c.card_id] = {
+        matchId: c.match_id,
+        status: c.status,
+        unread: c.unread,
+        preview: c.last_message ? (c.last_message.mine ? 'You: ' : '') + c.last_message.preview : 'Say hello',
+        updatedAt: c.updated_at,
+        lastId: old?.lastId ?? 0,
+        oldestId: old?.oldestId ?? 0,
+        hasMore: old?.hasMore ?? false,
+        loaded: old?.loaded ?? false,
+        seenUpTo: old?.seenUpTo ?? 0,
+      };
+      if (!d.threads[r][c.card_id]) d.threads[r][c.card_id] = [];
+    });
+    d.live.chats = next;
+    d.live.chatOrder = chats.map((c) => c.card_id);
+  });
+}
+
+/** Opens a thread: its newest page, then marks it read. */
+export async function loadChat(id: string) {
+  const c = useApp.getState().live.chats[id];
+  if (!c) return;
+  const j = await chatService.messages(c.matchId);
+  if (j.code !== 1 || !j.data) return toast(errMsg(j));
+  const page = j.data;
+  const r = role();
+  useApp.getState().set((d) => {
+    d.threads[r][id] = page.messages.map((m) => toMsg(m, c.matchId));
+    const lc = d.live.chats[id];
+    if (lc) {
+      lc.loaded = true;
+      lc.hasMore = page.has_more;
+      lc.status = page.status;
+      lc.seenUpTo = page.seen_up_to;
+      lc.lastId = page.messages.length ? page.messages[page.messages.length - 1].id : 0;
+      lc.oldestId = page.messages.length ? page.messages[0].id : 0;
+    }
+  });
+  await markChatRead(id);
+}
+
+/** Older messages (scrolling up). */
+export async function loadOlderChat(id: string) {
+  const c = useApp.getState().live.chats[id];
+  if (!c || !c.hasMore || !c.oldestId) return;
+  const j = await chatService.messages(c.matchId, { before: c.oldestId });
+  if (j.code !== 1 || !j.data) return toast(errMsg(j));
+  const more = j.data.has_more;
+  addMessages(id, c.matchId, j.data.messages.map((m) => toMsg(m, c.matchId)), 'start');
+  useApp.getState().set((d) => {
+    if (d.live.chats[id]) d.live.chats[id].hasMore = more;
+  });
+}
+
+/** New messages in the open thread (the chat screen asks every few seconds). */
+export async function pollChat(id: string) {
+  const c = useApp.getState().live.chats[id];
+  if (!c || !c.loaded) return;
+  const j = await chatService.messages(c.matchId, { after: c.lastId });
+  if (j.code !== 1 || !j.data) return;
+  const seen = j.data.seen_up_to;
+  const status = j.data.status;
+  useApp.getState().set((d) => {
+    const lc = d.live.chats[id];
+    if (lc) {
+      lc.seenUpTo = seen;
+      lc.status = status;
+    }
+  });
+  if (j.data.messages.length) {
+    addMessages(id, c.matchId, j.data.messages.map((m) => toMsg(m, c.matchId)));
+    await markChatRead(id);
+  }
+}
+
+async function markChatRead(id: string) {
+  const c = useApp.getState().live.chats[id];
+  if (!c || !c.lastId) return;
+  if (c.unread) useApp.getState().set((d) => void (d.live.chats[id].unread = 0));
+  await chatService.markRead(c.matchId, c.lastId);
+}
+
+async function liveSendText(id: string, matchId: number, text: string) {
+  const j = await chatService.sendText(matchId, text);
+  if (j.code !== 1 || !j.data) return toast(errMsg(j));
+  addMessages(id, matchId, [toMsg(j.data.message, matchId)]);
+}
+
+async function liveSendResume(id: string, matchId: number) {
+  const j = await chatService.sendResume(matchId);
+  if (j.code !== 1 || !j.data) return toast(errMsg(j));
+  addMessages(id, matchId, [toMsg(j.data.message, matchId)]);
+  toast('Resume shared.', 'They see your default resume. Change it in Account → Resumes.');
+}
+
+/** Sends a file into the open backend chat. */
+export async function sendChatFile(file: File) {
+  const s = useApp.getState();
+  const id = s.chatSel[role()];
+  const c = s.live.chats[id];
+  if (!c) return false;
+  toast('Sending ' + file.name + '…');
+  const j = await chatService.sendFile(c.matchId, file);
+  if (j.code !== 1 || !j.data) {
+    toast(errMsg(j));
+    return true;
+  }
+  addMessages(id, c.matchId, [toMsg(j.data.message, c.matchId)]);
+  toast(file.name + ' sent.');
+  return true;
+}
+
+/** Opens a file or shared resume from a chat in a new tab. */
+export async function openChatFile(m: Msg) {
+  if (!m.matchId || !m.id) return;
+  const tab = window.open('', '_blank');
+  const r = await chatService.file(m.matchId, m.id);
+  if ('url' in r) {
+    if (tab) tab.location.href = r.url;
+    return;
+  }
+  if ('error' in r) {
+    tab?.close();
+    toast(r.error);
+    return;
+  }
+  const url = URL.createObjectURL(r.blob);
+  if (tab && (r.blob.type === 'application/pdf' || r.blob.type.startsWith('image/'))) tab.location.href = url;
+  else {
+    tab?.close();
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = m.file?.name || 'file';
+    a.click();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

@@ -61,7 +61,7 @@ const common = {
         return Buffer.concat([iv, cipher.getAuthTag(), encrypted]);
     },
 
-    // The original bytes of a file saved with encryptFile (for a download API later)
+    // The original bytes of a file saved with encryptFile
     decryptFile(buffer) {
         const key = Buffer.from(process.env.FILE_ENCRYPTION_KEY, "hex");
         const decipher = crypto.createDecipheriv("aes-256-gcm", key, buffer.subarray(0, 12));
@@ -139,6 +139,64 @@ const common = {
             return;
         }
         throw new Error("SMS provider is not set up");
+    },
+
+    // ---------- Private documents (verification documents, resumes): encrypted under DOCUMENT_DIR ----------
+
+    // The real type of an uploaded file, from its first bytes (not its name), or null when the name and the bytes
+    // don't agree: a renamed file (e.g. script.exe → cv.pdf) is refused
+    fileTypeOf(file) {
+        let ext = path.extname(file.originalname).slice(1).toLowerCase();
+        if (ext === "jpeg") {
+            ext = "jpg";
+        }
+        const signature = constant.FILE_SIGNATURES[ext];
+        if (!signature) {
+            return null;
+        }
+        const start = file.buffer.subarray(0, signature.length / 2).toString("hex");
+        return start === signature ? ext : null;
+    },
+
+    // The uploaded name, shown back to the user only: no folders, no control characters, at most 256 characters
+    cleanFileName(name) {
+        return path.basename(name).replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 256) || "file";
+    },
+
+    // Saves one file encrypted under DOCUMENT_DIR/<user id>/<random>.bin and returns that name
+    async saveEncryptedFile(userId, buffer) {
+        const storedName = `${userId}/${crypto.randomUUID()}.bin`;
+        const fullPath = path.join(constant.DOCUMENT_DIR, storedName);
+        await fs.promises.mkdir(path.dirname(fullPath), { recursive: true });
+        await fs.promises.writeFile(fullPath, common.encryptFile(buffer), { flag: "wx" });
+        return storedName;
+    },
+
+    // Copies a saved (encrypted) file to a new name of the same user, e.g. a verification resume into Resumes
+    async copyEncryptedFile(userId, storedName) {
+        const copyName = `${userId}/${crypto.randomUUID()}.bin`;
+        await fs.promises.copyFile(
+            path.join(constant.DOCUMENT_DIR, storedName),
+            path.join(constant.DOCUMENT_DIR, copyName),
+            fs.constants.COPYFILE_EXCL,
+        );
+        return copyName;
+    },
+
+    // The original bytes of a saved file
+    async readEncryptedFile(storedName) {
+        return common.decryptFile(await fs.promises.readFile(path.join(constant.DOCUMENT_DIR, storedName)));
+    },
+
+    // Removes saved files (replaced documents, or the files of a request that failed). A missing file is fine
+    async removeFiles(storedNames) {
+        for (const name of storedNames) {
+            try {
+                await fs.promises.unlink(path.join(constant.DOCUMENT_DIR, name));
+            } catch (error) {
+                if (error.code !== "ENOENT") console.error("Error deleting document:", error.message);
+            }
+        }
     },
 
     // Full link for a file saved in uploads/ (a link that is already full is returned as it is)

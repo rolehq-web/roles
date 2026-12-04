@@ -9,6 +9,8 @@ import { useRole } from '@/store/session-store';
 import { useProfile } from '@/features/app/hooks';
 import { RefBadge, RepBadge, Stats, StrengthsGrowth, Tags } from '@/features/app/components/badges';
 import { CaseCards, FitBadge, PersonalDetails, ReferralRecord, ReportLine, RequestActions } from './ProfileParts';
+import { LiveProfile } from '@/features/matching/components/LiveProfile';
+import { useMatchingSync } from '@/features/matching/hooks';
 
 function SameKindWarning({ company }: { company: boolean }) {
   return <div className="warn mt16">You are viewing a {company ? 'recruiter' : 'job seeker'} profile. Requests are not available between the same kind of account.</div>;
@@ -232,13 +234,36 @@ function CandidateProfile({ x, peer }: { x: Profile; peer: boolean }) {
   );
 }
 
-/** A company or job seeker profile. `top` is shown above it (Requests puts its back link there). */
+/** A job / company or job seeker profile. `top` is shown above it (Requests puts its back link there). */
 export function ProfileView({ id, top }: { id: string; top?: ReactNode }) {
   const role = useRole();
+  const loaded = useMatchingSync();
   const found = useProfile(id);
   const companies = useApp((s) => s.companies);
-  const people = useApp((s) => s.people);
-  const x = found || (role === 'candidate' ? companies[0] : people[0]);
+  if (found?.live)
+    return (
+      <div className="wrap">
+        {top}
+        <LiveProfile x={found} />
+      </div>
+    );
+  if (!found)
+    return (
+      <div className="wrap">
+        {top}
+        <div className="panel" style={{ maxWidth: 640 }}>
+          {loaded ? (
+            <>
+              <div className="h-m">This profile is not available</div>
+              <p className="sub mt8">It may have been closed, or it is no longer in your deck, requests or matches.</p>
+            </>
+          ) : (
+            <p className="muted">Loading…</p>
+          )}
+        </div>
+      </div>
+    );
+  const x = found;
   const isCo = isCompany({ companies }, x);
   const peer = isCo !== (role === 'candidate');
   return (

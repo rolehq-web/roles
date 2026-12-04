@@ -67,6 +67,9 @@ export function Topbar({ title, back }: { title: string; back: boolean }) {
 export function DiscoverTopbar() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  // requests waiting for your answer (from the backend, loaded by the Discover screen)
+  const role = useRole();
+  const waiting = useApp((s) => s.req[role].length);
   return (
     <div className="tbar">
       <h1>Discover</h1>
@@ -74,7 +77,7 @@ export function DiscoverTopbar() {
         <DiscoverSearch open={open} setOpen={setOpen} />
         <button className="d-requests" aria-label="Requests" onClick={() => router.push(ROUTES.requests)}>
           <Icon name="swap" size={16} />
-          <span className="lb">Requests</span><i className="nb">3</i>
+          <span className="lb">Requests</span>{waiting > 0 && <i className="nb">{waiting}</i>}
         </button>
         <button className="d-matches" aria-label="Review" onClick={() => router.push(ROUTES.matches)}>
           <Icon name="redo" size={16} />

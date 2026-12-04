@@ -1,12 +1,13 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { ROUTES } from '@/constants/routes';
 import { Icon, CoinIcon } from '@/components/ui/Icon';
 import { useSession } from '@/store/session-store';
 import { openModal, toast, useUi } from '@/store/ui-store';
-import { useApp, sendOk } from '@/store/app-store';
+import { useApp, sendOk, findProfile, setHiringFor, creditsResetText } from '@/store/app-store';
+import { useMatchingSync } from '@/features/matching/hooks';
 import { useDeck } from '@/features/app/hooks';
 import { SwipeCard } from '@/features/app/components/SwipeCard';
 import { MY_RECRUITER_CREDITS } from '@/features/app/lib/reputation';
@@ -29,10 +30,53 @@ function FounderBanner() {
   );
 }
 
+/** Recruiters: which of their jobs the deck shows job seekers for. */
+function HiringFor() {
+  const roles = useApp((s) => s.roles);
+  const ids = useApp((s) => s.live.roleIds);
+  const jobId = useApp((s) => s.live.jobId);
+  if (ids.length < 2) return null;
+  return (
+    <label className="dhire">
+      Hiring for
+      <select value={jobId ?? ''} onChange={(e) => void setHiringFor(Number(e.target.value))} aria-label="The job you are hiring for">
+        {ids.map((id, i) => (
+          <option key={id} value={id}>
+            {roles[i]?.[0]}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** The Matches button under the deck: your latest matches. */
+function MatchesButton() {
+  const router = useRouter();
+  const role = useSession((s) => s.role);
+  const ids = useApp((s) => s.matched[role]);
+  const people = useApp((s) => s.people);
+  const companies = useApp((s) => s.companies);
+  const faces = useMemo(() => ids.slice(0, 3).map((id) => findProfile({ people, companies }, id)), [ids, people, companies]);
+  return (
+    <button className="dmatch" onClick={() => router.push(ROUTES.matches)}>
+      {ids.length > 0 && (
+        <span className="av">
+          {faces.map((p, i) => (p ? <i key={p.id} style={{ background: p.color, zIndex: 3 - i }}>{p.ini}</i> : null))}
+        </span>
+      )}
+      Matches<em>{ids.length}</em>
+    </button>
+  );
+}
+
 export function Discover() {
   const router = useRouter();
   const role = useSession((s) => s.role);
   const cand = role === 'candidate';
+  const loaded = useMatchingSync();
+  const canRequest = useApp((s) => s.live.canRequest);
+  const hasJobs = useApp((s) => s.live.roleIds.length > 0);
   const credits = useApp((s) => s.credits);
   const idx = useApp((s) => s.idx[role]);
   const L = useDeck();
@@ -55,6 +99,10 @@ export function Discover() {
         }
         countSwipe();
       }
+      if (dir === 'right' && cand && !useApp.getState().live.canRequest) {
+        toast('Publish your profile card first.', 'Recruiters read your card before they answer. Open Edit profile and press Save.');
+        return;
+      }
       if (dir === 'right' && !confirmed && !sendOk(role)) {
         openModal('sendwarn', 'deck');
         return;
@@ -70,7 +118,7 @@ export function Discover() {
         setTimeout(() => (busy.current = false), 350);
       }, 520);
     },
-    [x, role],
+    [x, role, cand],
   );
 
   const slideTo = useCallback(
@@ -117,7 +165,7 @@ export function Discover() {
             <>
               <b>{credits} of 10</b>
               <span>Credits left this week</span>
-              <span>Resets Mon 26 Oct, 3:40 PM</span>
+              <span>Resets {creditsResetText()}</span>
             </>
           ) : (
             <>
@@ -127,16 +175,36 @@ export function Discover() {
           )}
         </div>
       </div>
+      {!cand && <HiringFor />}
+      {cand && loaded && !canRequest && (
+        <Link className="flban" href={ROUTES.edit}>
+          <Icon name="edit" size={14} /> Publish your profile card to send requests. Browsing is free →
+        </Link>
+      )}
       <div className="dhint">Drag the card, tap × / ✓, or use ← →</div>
       <div className="drow">
         {!x ? (
-          <div className="dempty">
-            <div className="nm">You have seen everyone for now.</div>
-            <p>New {cand ? 'companies' : 'job seekers'} join every day. Check your Requests and Matches meanwhile.</p>
-            <button className="btn clay" onClick={() => useApp.getState().resetDeck()}>
-              Start again (demo)
-            </button>
-          </div>
+          !loaded ? (
+            <div className="dempty">
+              <div className="nm">Loading your deck…</div>
+            </div>
+          ) : !cand && !hasJobs ? (
+            <div className="dempty">
+              <div className="nm">Post a job to start.</div>
+              <p>Your deck shows job seekers for one of your open jobs.</p>
+              <button className="btn clay" onClick={() => router.push(ROUTES.postJob)}>
+                Post a job
+              </button>
+            </div>
+          ) : (
+            <div className="dempty">
+              <div className="nm">You have seen everyone for now.</div>
+              <p>New {cand ? 'jobs' : 'job seekers'} join every day. Check your Requests and Matches meanwhile.</p>
+              <button className="btn clay" onClick={() => useApp.getState().resetDeck()}>
+                Refresh
+              </button>
+            </div>
+          )
         ) : (
           <>
             <PokerPile kind="pass" />
@@ -159,14 +227,7 @@ export function Discover() {
           </>
         )}
       </div>
-      <button className="dmatch" onClick={() => router.push(ROUTES.matches)}>
-        <span className="av">
-          <i style={{ background: 'var(--clay)' }}>AS</i>
-          <i style={{ background: 'var(--olive)' }}>PN</i>
-          <i style={{ background: 'var(--ink-700)' }}>KS</i>
-        </span>
-        Matches<em>3</em>
-      </button>
+      <MatchesButton />
     </DeckTable>
   );
 }

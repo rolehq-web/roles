@@ -61,13 +61,13 @@ Every response has the same shape:
 The frontend never calls the backend directly: it goes through the Next.js proxy (`frontend/src/app/api/v1/[...path]/route.ts`),
 which adds the `api-key` on the server so the key never reaches the browser.
 
-## Database (9 tables)
+## Database (16 tables)
 
 Main tables also have `id`, `is_active`, `is_deleted` (soft delete), `created_at` and `updated_at`.
 
 | Table | Holds | Main fields |
 | --- | --- | --- |
-| `users` | Every account | `role` (candidate / employer), `full_name`, `email`, `country_code`, `mobile_number`, `password_hash`, `mobile_verified_at`, `email_verified_at`, `onboarding_step`, `candidate_type`, `company_type`, `verification_completed_at`, `verification_status` (pending / verified / failed), `verification_due_at`, `verification_decided_at`, `verification_failed_reason`, `failed_login_count`, `login_locked_until`, `last_login_at` |
+| `users` | Every account | `role` (candidate / employer), `full_name`, `email`, `country_code`, `mobile_number`, `password_hash`, `mobile_verified_at`, `email_verified_at`, `onboarding_step`, `candidate_type`, `company_type`, `verification_completed_at`, `verification_status` (pending / verified / failed), `verification_due_at`, `verification_decided_at`, `verification_failed_reason`, `failed_login_count`, `login_locked_until`, `last_login_at`, `ghost_mode` |
 | `user_devices` | One login per device | `user_id`, `device_uid`, `device_type` (web / android / ios), `device_name`, `device_model`, `os_version`, `app_version`, `push_token`, `token_hash` (NULL = logged out), `ip_address`, `user_agent`, `last_login_at` |
 | `otp_codes` | SMS / email codes | `target_hash` (hash of the number / email, never the number itself), `purpose` (signup / signup_email / work_email / forgot_password / email_change / phone_change), `user_id`, `otp_hash`, `attempts`, `expires_at`, `used_at`, `request_ip` |
 | `user_consents` | What each user agreed to | `user_id`, `consent_type` (age_18_plus, terms_privacy, reference_check; face_match only on old rows), `version`, `ip_address`, `user_agent` |
@@ -76,11 +76,18 @@ Main tables also have `id`, `is_active`, `is_deleted` (soft delete), `created_at
 | `jobs` | Job listings posted by recruiters | `employer_id`, `title`, `company_name`, `location`, `job_type`, `work_mode`, `salary_min`, `salary_max`, `description` |
 | `job_applications` | Who applied for which job | `job_id`, `candidate_id`, `status` (applied / shortlisted / rejected / hired) |
 | `candidate_profiles` | A job seeker's profile card | `user_id`, `full_name`, `headline`, `city`, `experience` / `education` / `skills` (JSONB), `strengths`, `growth_areas`, `about`, `certifications` / `projects` (JSONB), `disability`, `date_of_birth` / `gender` (DigiLocker), `extracted`, `source` (auto / manual), `status` (draft / published), `build_status` (building / done / failed), `build_error`, `docs_hash`, `published_at` |
+| `swipes` | Cards passed on Discover | `candidate_id`, `job_id`, `by_role` |
+| `match_requests` | Requests (right swipes) | `candidate_id`, `employer_id`, `job_id`, `from_role`, `status` (pending / accepted / declined / expired), `fit_score`, `expires_at` |
+| `matches` | Accepted requests | `candidate_id`, `employer_id`, `job_id`, `request_id`, `fit_score`, `status` |
+| `chat_messages` | Chat messages (one thread per match) | `match_id`, `sender_id`, `kind` (text / file / resume), `body`, `file_name`, `file_type`, `file_size`, `storage`; `matches` keeps `last_message_id`, `last_message_at` and each side's read id |
+| `profile_files` | Files on the card: proof for an entry, or a case study / project | `user_id`, `purpose` (proof / project), `original_name`, `file_type`, `size_bytes`, `storage`, `cloudinary_public_id` |
+| `reports` | "Report this account" | `reporter_id`, `reported_user_id`, `job_id`, `reason` (fee / fake / abuse / other), `note`, `status` |
+| `candidate_resumes` | A job seeker's saved resumes | `user_id`, `name`, `tags` (JSONB), `original_name`, `stored_name` (encrypted file), `file_type`, `size_bytes`, `sha256`, `storage` (local / cloudinary), `cloudinary_public_id`, `file_url`, `document_id` (copied from verification), `is_default` (one per job seeker) |
 
 Everything hangs off `users.id`: a user has many `verification_steps`, each step has many `verification_documents`, and
 each job has many `job_applications`.
 
-## APIs (30, plus `GET /health`)
+## APIs (58, plus `GET /health`)
 
 All paths start with `/api/v1`.
 
@@ -95,13 +102,15 @@ All paths start with `/api/v1`.
 | `POST /auth/forgot-password` | Emails a reset code (same answer whether or not the email has an account) |
 | `POST /auth/reset-password` | Code + new password; logs out every device |
 
-### Account (5, login required)
+### Account (7, login required)
 
 | API | What it does |
 | --- | --- |
 | `POST /account/email/send-code`, `POST /account/email/verify` | Change email: code to the new address, then code + current password |
 | `POST /account/phone/send-code`, `POST /account/phone/verify` | Change phone: SMS code to the new number, then code + current password |
-| `DELETE /account` | Current password; deletes the account and its documents, profile and applications, closes its jobs |
+| `DELETE /account` | Current password; deletes the account and its documents, resumes, profile and applications, closes its jobs |
+| `GET /account/settings` | What the Account page shows: ghost mode, verification, and for job seekers their card and resumes |
+| `PUT /account/ghost-mode` | Ghost mode on / off |
 
 ### Onboarding (11, login required)
 
@@ -136,6 +145,43 @@ All paths start with `/api/v1`.
 | `GET /profile/me` | The card and the state of its background build (the app polls it) |
 | `POST /profile/auto-build` | Starts the build again ("Try again"); Submit already starts it |
 | `PUT /profile` | Saves and publishes the card → the user becomes `active` |
+| `POST /profile/files`, `GET /profile/files/:id` | Upload / open proof for an entry or a case study file |
+| `POST /reports` | Report an account (a job's recruiter or a job seeker) |
+
+### Matching (9, both roles; plus `GET /jobs/mine` for recruiters)
+
+| API | What it does |
+| --- | --- |
+| `GET /matching/deck` | Discover: jobs for job seekers, job seekers for a recruiter's job, best fit first |
+| `POST /matching/swipe` | Pass or request; both sides asking = a match at once |
+| `GET /matching/requests` | Received / sent requests (15 days to answer) |
+| `POST /matching/requests/:id/accept`, `/decline` | Answer a request; accept = a match |
+| `GET /matching/matches` | Matches, with names and contact details |
+| `GET /matching/matches/:id/resume` | A matched job seeker's default resume (recruiters) |
+| `GET /matching/passes`, `DELETE /matching/passes/:id` | Passed cards and undo |
+
+### Chat (6, both roles)
+
+| API | What it does |
+| --- | --- |
+| `GET /chats` | Your chats with the last message and unread count (one query) |
+| `GET /chats/:id/messages` | A page of a thread; `?before=` older, `?after=` newer (polling) |
+| `POST /chats/:id/messages` | Send a text, or (job seekers) share your resume |
+| `POST /chats/:id/files` | Send a file (PDF / image / Word, 10 MB) |
+| `GET /chats/:id/messages/:messageId/file` | Open a file or shared resume |
+| `POST /chats/:id/read` | Mark the thread read |
+
+### Resumes (7, job seekers)
+
+| API | What it does |
+| --- | --- |
+| `GET /resumes` | Saved resumes (the resume from verification is copied in the first time) |
+| `POST /resumes/upload-signature` | Signs an upload: the browser sends the file straight to Cloudinary (`resumes/<user id>`, private) |
+| `POST /resumes` | Checks Cloudinary's answer and saves the resume (PDF / DOC / DOCX, 5 MB); it becomes the default |
+| `PUT /resumes/:id/default` | Makes one the default |
+| `DELETE /resumes/:id` | Deletes one (the file is erased) |
+| `GET /resumes/:id/link` | A Cloudinary link to open the resume (works for 5 minutes) |
+| `GET /resumes/:id/file` | The file itself (resumes still on this server) |
 
 ## Flow
 

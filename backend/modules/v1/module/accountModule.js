@@ -8,8 +8,10 @@ import mail from "../../../config/mail.js";
 import middleware from "../../../middleware/middleware.js";
 import { userResponse, checkPassword, logoutEverywhere } from "./authModule.js";
 import { clearJobListCache } from "./jobModule.js";
+import { resumeSummary } from "./resumeModule.js";
+import cloudinary from "../../../config/cloudinary.js";
 
-const { OTP_PURPOSE, OTP_EXPIRY_MINUTES, DB_ERROR, DOCUMENT_DIR } = constant;
+const { OTP_PURPOSE, OTP_EXPIRY_MINUTES, DB_ERROR, DOCUMENT_DIR, ROLES } = constant;
 
 const USER_COLUMNS = `id, role, full_name, email, email_verified_at, country_code, mobile_number, onboarding_step,
     candidate_type, company_type, created_at`;
@@ -63,6 +65,64 @@ const confirmChange = async ({ userId, target_hash, purpose, code, password, fie
 };
 
 const accountModule = {
+    // ---------- Settings (Account page) ----------
+
+    // What the Account page shows: ghost mode, the check of the documents, and for job seekers their card and resumes
+    async getSettings(request, res) {
+        const userId = request.loginUser.id;
+        try {
+            const result = await db.query(
+                `SELECT role, ghost_mode, candidate_type, company_type, verification_status, verification_due_at
+                 FROM users WHERE id = $1 AND is_deleted = 0`,
+                [userId],
+            );
+            const user = result.rows[0];
+            const isCandidate = user.role === ROLES.CANDIDATE;
+
+            let profile = null;
+            let resumes = null;
+            if (isCandidate) {
+                const [card, summary] = await Promise.all([
+                    db.query(
+                        "SELECT status, headline, city FROM candidate_profiles WHERE user_id = $1 AND is_deleted = 0",
+                        [userId],
+                    ),
+                    resumeSummary(userId),
+                ]);
+                const row = card.rows[0];
+                profile = {
+                    status: row?.status ?? null, // null = no card yet, draft, published
+                    headline: row?.headline ?? null,
+                    city: row?.city ?? null,
+                };
+                resumes = { count: summary.count, default_name: summary.default_name };
+            }
+
+            return middleware.sendSuccess(res, "rest_keywords_success", {
+                ghost_mode: user.ghost_mode === 1,
+                candidate_type: user.candidate_type,
+                company_type: user.company_type,
+                verification: { status: user.verification_status, due_at: user.verification_due_at },
+                profile,
+                resumes,
+            });
+        } catch (error) {
+            return middleware.sendServerError(res, "accountModule.getSettings", error);
+        }
+    },
+
+    // Ghost mode on / off. Job seekers: hidden from every deck. Recruiters: not hiring right now
+    async setGhostMode(request, res) {
+        const userId = request.loginUser.id;
+        const on = request.body.on;
+        try {
+            await db.query("UPDATE users SET ghost_mode = $2 WHERE id = $1 AND is_deleted = 0", [userId, on ? 1 : 0]);
+            return middleware.sendSuccess(res, on ? "rest_ghost_mode_on" : "rest_ghost_mode_off", { ghost_mode: on });
+        } catch (error) {
+            return middleware.sendServerError(res, "accountModule.setGhostMode", error);
+        }
+    },
+
     // "Change email", part 1: emails a code to the new address (it must not belong to another account)
     async sendEmailCode(request, res) {
         const userId = request.loginUser.id;
@@ -192,6 +252,7 @@ const accountModule = {
             const user = await loadUser(userId);
 
             let closedJobs = 0;
+            let cloudChatFiles = []; // files this user sent in chats, kept on Cloudinary
             const client = await db.connect();
             try {
                 await client.query("BEGIN");
@@ -203,7 +264,27 @@ const accountModule = {
                     "UPDATE candidate_profiles SET is_deleted = 1, extracted = NULL WHERE user_id = $1 AND is_deleted = 0",
                     [userId],
                 );
+                await client.query(
+                    "UPDATE candidate_resumes SET is_deleted = 1, is_default = 0 WHERE user_id = $1 AND is_deleted = 0",
+                    [userId],
+                );
                 await client.query("DELETE FROM job_applications WHERE candidate_id = $1", [userId]);
+                await client.query("UPDATE profile_files SET is_deleted = 1 WHERE user_id = $1 AND is_deleted = 0", [userId]);
+                // Matching and chat: the other side keeps a closed, read-only chat without this user's messages
+                await client.query(
+                    "UPDATE match_requests SET status = 'expired' WHERE (candidate_id = $1 OR employer_id = $1) AND status = 'pending'",
+                    [userId],
+                );
+                await client.query(
+                    "UPDATE matches SET status = 'closed' WHERE (candidate_id = $1 OR employer_id = $1) AND is_deleted = 0",
+                    [userId],
+                );
+                const chatFiles = await client.query(
+                    `UPDATE chat_messages SET is_deleted = 1 WHERE sender_id = $1 AND is_deleted = 0
+                     RETURNING cloudinary_public_id`,
+                    [userId],
+                );
+                cloudChatFiles = chatFiles.rows.map((row) => row.cloudinary_public_id).filter(Boolean);
                 const jobs = await client.query(
                     "UPDATE jobs SET is_active = 0 WHERE employer_id = $1 AND is_active = 1 AND is_deleted = 0",
                     [userId],
@@ -223,6 +304,12 @@ const accountModule = {
             // The user's folder of encrypted documents (named by their id, never by request input)
             await fs.promises.rm(path.join(DOCUMENT_DIR, String(userId)), { recursive: true, force: true })
                 .catch((error) => console.error("accountModule.deleteAccount: documents not erased:", error.message));
+
+            // Resumes uploaded to Cloudinary (resumes/<user id>) and the files this user sent in chats
+            await cloudinary.removeUserFiles(userId);
+            if (cloudinary.isReady()) {
+                for (const publicId of cloudChatFiles) await cloudinary.removeFile(publicId);
+            }
 
             mail.sendEmailLater({ to: user.email, template: "account_deleted", data: { name: user.full_name } });
             return middleware.sendSuccess(res, "rest_account_deleted");

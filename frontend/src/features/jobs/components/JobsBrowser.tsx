@@ -8,10 +8,13 @@ import { EMPTY_FILTERS, JOB_CATEGORIES, JOB_TYPE, toQuery, type JobFilters } fro
 import { JobRow } from './JobCard';
 
 const PER_PAGE = 10;
-const EDUCATION = ['10th / 12th / ITI', 'Pursuing graduation', 'Graduate'];
 const TYPES = Object.values(JOB_TYPE);
+const MODES = ['Onsite', 'Hybrid', 'Remote'];
 
-type Draft = Pick<JobFilters, 'q' | 'loc' | 'cat' | 'min' | 'max' | 'ind' | 'mode' | 'collar' | 'smin' | 'smax' | 'edu'>;
+type Draft = Pick<JobFilters, 'q' | 'loc' | 'cat' | 'min' | 'max' | 'mode' | 'smin' | 'smax'>;
+
+/** Only whole numbers 0–50 in the years boxes. */
+const yearsInput = (v: string) => v.replace(/\D/g, '').slice(0, 2);
 
 function Select({ value, label, options, onChange, ariaLabel }: { value?: string; label: string; options: string[]; onChange: (v: string) => void; ariaLabel?: string }) {
   return (
@@ -81,14 +84,16 @@ export function JobsBrowser({ initial, only, showApply }: { initial?: Partial<Jo
         </label>
         <label>
           <Glyph name="catAll" size={16} />
-          <Select value={val('cat')} label="All categories" options={TYPES} onChange={d('cat')} />
+          <Select value={val('cat')} label="All job types" ariaLabel="Job type" options={TYPES} onChange={d('cat')} />
         </label>
-        <label className="jexp">
-          ⚡
-          <input type="number" min={0} placeholder="Min yrs" aria-label="Minimum years of experience" value={val('min')} onChange={(e) => d('min')(e.target.value)} />
-          <span>—</span>
-          <input type="number" min={0} placeholder="Max yrs" aria-label="Maximum years of experience" value={val('max')} onChange={(e) => d('max')(e.target.value)} />
-        </label>
+        <div className="jexp" role="group" aria-label="Years of experience">
+          <Glyph name="cap" size={16} />
+          <span className="jexp-l">Exp</span>
+          <input inputMode="numeric" placeholder="Min" aria-label="Minimum years of experience" value={val('min')} onChange={(e) => d('min')(yearsInput(e.target.value))} onKeyDown={(e) => e.key === 'Enter' && go()} />
+          <span>to</span>
+          <input inputMode="numeric" placeholder="Max" aria-label="Maximum years of experience" value={val('max')} onChange={(e) => d('max')(yearsInput(e.target.value))} onKeyDown={(e) => e.key === 'Enter' && go()} />
+          <span>yrs</span>
+        </div>
         <button className="btn clay" onClick={go}>
           Search jobs
         </button>
@@ -102,19 +107,13 @@ export function JobsBrowser({ initial, only, showApply }: { initial?: Partial<Jo
               Clear
             </button>
           </div>
-          <label>Industry type</label>
-          <Select value={val('ind')} label="All industries" ariaLabel="Industry type" options={TYPES} onChange={d('ind')} />
-          <label>Job type</label>
-          <Select value={val('mode')} label="Any type" ariaLabel="Job type" options={['Onsite', 'Hybrid', 'Remote']} onChange={d('mode')} />
-          <label>Collar type</label>
-          <Select value={val('collar')} label="All types" ariaLabel="Collar type" options={['White collar', 'Blue collar']} onChange={d('collar')} />
+          <label>Work mode</label>
+          <Select value={val('mode')} label="Any work mode" ariaLabel="Work mode" options={MODES} onChange={d('mode')} />
           <label>Salary range (LPA)</label>
           <div className="row" style={{ gap: 8 }}>
             <input type="number" min={0} placeholder="Min LPA" aria-label="Minimum salary in LPA" value={val('smin')} onChange={(e) => d('smin')(e.target.value)} />
             <input type="number" min={0} placeholder="Max LPA" aria-label="Maximum salary in LPA" value={val('smax')} onChange={(e) => d('smax')(e.target.value)} />
           </div>
-          <label>Education</label>
-          <Select value={val('edu')} label="Any education" ariaLabel="Education" options={EDUCATION} onChange={d('edu')} />
           <label className="jchk">
             <input
               type="checkbox"

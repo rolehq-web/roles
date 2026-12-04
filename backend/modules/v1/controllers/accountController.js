@@ -2,6 +2,14 @@ import accountModule from "../module/accountModule.js";
 
 // Logged-in APIs: the whole request goes to the module (it needs request.loginUser and request.ip)
 const accountController = {
+    async getSettings(request, res) {
+        return accountModule.getSettings(request, res);
+    },
+
+    async setGhostMode(request, res) {
+        return accountModule.setGhostMode(request, res);
+    },
+
     async sendEmailCode(request, res) {
         return accountModule.sendEmailCode(request, res);
     },

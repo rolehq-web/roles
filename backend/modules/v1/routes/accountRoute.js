@@ -4,7 +4,7 @@ import middleware from "../../../middleware/middleware.js";
 import schemas from "../validation_rules/accountValidation.js";
 import constant from "../../../config/constant.js";
 
-const { emailSendCodeSchema, emailVerifySchema, phoneSendCodeSchema, phoneVerifySchema, deleteAccountSchema } = schemas;
+const { ghostModeSchema, emailSendCodeSchema, emailVerifySchema, phoneSendCodeSchema, phoneVerifySchema, deleteAccountSchema } = schemas;
 const { RATE_LIMITS, ROLES } = constant;
 
 const accountRoutes = express.Router();
@@ -12,6 +12,10 @@ const accountRoutes = express.Router();
 const anyRole = middleware.allowedRoles(ROLES.CANDIDATE, ROLES.EMPLOYER);
 // Codes and password checks: per-IP limit (the codes also have per-address limits, the password the login lock)
 const accountLimit = middleware.rateLimiter(RATE_LIMITS.ACCOUNT.max, RATE_LIMITS.ACCOUNT.minutes);
+
+// ---------- Settings (Account page): ghost mode, verification, card and resumes ----------
+accountRoutes.get("/settings", anyRole, accountController.getSettings);
+accountRoutes.put("/ghost-mode", anyRole, middleware.validateJoi(ghostModeSchema), accountController.setGhostMode);
 
 // ---------- Change email: code to the new address, then code + current password ----------
 accountRoutes.post("/email/send-code", accountLimit, anyRole, middleware.validateJoi(emailSendCodeSchema), accountController.sendEmailCode);

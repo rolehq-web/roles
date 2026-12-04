@@ -126,10 +126,9 @@ export function useDeckGestures({ enabled, onArrow, onSlide }: { enabled: () => 
     const wheel = (e: WheelEvent) => {
       const t = e.target as Element | null;
       if (!t?.closest?.('.dfelt') || !enabled()) return;
-      // up/down scrolls the page as normal; only a sideways scroll (touchpad, or Shift + wheel) changes the card
-      const main = document.getElementById('main');
-      const pageScrolls = !!main && main.scrollHeight > main.clientHeight + 80;
-      const v = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey || !pageScrolls ? e.deltaY : 0;
+      // up/down always scrolls the page; only a sideways scroll (touchpad, or Shift + wheel) changes the card.
+      // (Changing cards on a plain wheel made the page impossible to scroll and the cards flicker while sliding in)
+      const v = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
       if (!v) return;
       e.preventDefault();
       clearTimeout(end);

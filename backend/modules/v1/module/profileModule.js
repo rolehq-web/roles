@@ -4,8 +4,34 @@ import middleware from "../../../middleware/middleware.js";
 import { cleanProfile } from "../../../config/profileExtractor.js";
 import { startProfileBuild } from "../../../config/profileBuilder.js";
 import { loadResumePoint } from "./onboardingModule.js";
+import common from "../../../config/common.js";
+import cloudinary from "../../../config/cloudinary.js";
 
-const { ONBOARDING_STEP, PROFILE_SOURCES, PROFILE_STATUS, BUILD_STATUS, VERIFICATION_STATUS } = constant;
+const { ONBOARDING_STEP, PROFILE_SOURCES, PROFILE_STATUS, BUILD_STATUS, VERIFICATION_STATUS, PROFILE_FILES, RESUME_STORAGE } = constant;
+
+const FILE_CONTENT_TYPES = {
+    pdf: "application/pdf",
+    jpg: "image/jpeg",
+    png: "image/png",
+    doc: "application/msword",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
+
+// Keeps only file ids that are the user's own uploads (proof on entries, file on projects); anything else → null
+const keepOwnFiles = async (client, userId, p) => {
+    const lists = [p.experience, p.education, p.certifications];
+    const ids = [...lists.flat().map((e) => e.proof_file_id), ...p.projects.map((x) => x.file_id)].filter(Boolean);
+    if (ids.length === 0) {
+        return;
+    }
+    const own = await client.query(
+        "SELECT id FROM profile_files WHERE user_id = $1 AND is_deleted = 0 AND id = ANY($2::bigint[])",
+        [userId, ids],
+    );
+    const ok = new Set(own.rows.map((row) => Number(row.id)));
+    lists.flat().forEach((e) => { if (e.proof_file_id && !ok.has(e.proof_file_id)) e.proof_file_id = null; });
+    p.projects.forEach((x) => { if (x.file_id && !ok.has(x.file_id)) x.file_id = null; });
+};
 
 // ---------- Helpers ----------
 
@@ -40,7 +66,7 @@ const toMonth = (text) => {
 };
 
 // Months of work experience: every job's months counted once, even when two jobs overlap
-const experienceMonths = (experience) => {
+export const experienceMonths = (experience) => {
     const now = new Date();
     const thisMonth = now.getFullYear() * 12 + now.getMonth();
     const ranges = experience
@@ -146,6 +172,78 @@ const loadProfileRow = async (userId) => {
 // ---------- APIs ----------
 
 const profileModule = {
+    // Upload a file for the card (form-data "file", purpose proof | project): PDF, JPG, PNG, DOC, DOCX up to
+    // PROFILE_FILES.MAX_MB, type checked from the bytes. Answers its id; the app puts it on the entry / project and
+    // saves the card. Cloudinary profiles/<user id> (private), or encrypted on this server until Cloudinary is set up
+    async uploadFile(request, res) {
+        const userId = request.loginUser.id;
+        const file = request.file;
+        let saved = null;
+        try {
+            if (!file) {
+                return middleware.sendError(res, "rest_file_required");
+            }
+            const fileName = common.cleanFileName(file.originalname);
+            const fileType = common.fileTypeOf(file);
+            if (!fileType || !PROFILE_FILES.TYPES.includes(fileType)) {
+                return middleware.sendError(res, "rest_file_type_not_allowed", { file: fileName, allowed_types: PROFILE_FILES.TYPES });
+            }
+            if (cloudinary.isReady()) {
+                const up = await cloudinary.uploadPrivateBytes(`${PROFILE_FILES.CLOUDINARY_FOLDER}/${userId}`, file.buffer, fileType);
+                saved = { storage: RESUME_STORAGE.CLOUDINARY, cloudinary_public_id: up.public_id, stored_name: null };
+            } else {
+                saved = { storage: RESUME_STORAGE.LOCAL, cloudinary_public_id: null, stored_name: await common.saveEncryptedFile(userId, file.buffer) };
+            }
+            const row = await db.query(
+                `INSERT INTO profile_files (user_id, purpose, original_name, file_type, size_bytes, storage, stored_name, cloudinary_public_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, original_name, file_type, size_bytes`,
+                [userId, request.body.purpose, fileName, fileType, file.size, saved.storage, saved.stored_name, saved.cloudinary_public_id],
+            );
+            const f = row.rows[0];
+            return middleware.sendSuccess(res, "rest_profile_file_uploaded", {
+                file: { id: Number(f.id), name: f.original_name, type: f.file_type, size: f.size_bytes },
+            });
+        } catch (error) {
+            if (saved?.cloudinary_public_id) await cloudinary.removeFile(saved.cloudinary_public_id);
+            if (saved?.stored_name) await common.removeFiles([saved.stored_name]);
+            return middleware.sendServerError(res, "profileModule.uploadFile", error);
+        }
+    },
+
+    // Open a card file: the job seeker's own, or (recruiters) a job seeker they matched with.
+    // { url, file_name } (Cloudinary, a few minutes) or the file itself
+    async openFile(request, res) {
+        const userId = request.loginUser.id;
+        const fileId = Number(request.params.id);
+        try {
+            const result = await db.query(
+                `SELECT f.original_name, f.file_type, f.storage, f.stored_name, f.cloudinary_public_id FROM profile_files f
+                 WHERE f.id = $1 AND f.is_deleted = 0
+                   AND (f.user_id = $2 OR EXISTS (SELECT 1 FROM matches m WHERE m.candidate_id = f.user_id
+                                                  AND m.employer_id = $2 AND m.is_deleted = 0))`,
+                [Number.isSafeInteger(fileId) ? fileId : 0, userId],
+            );
+            const row = result.rows[0];
+            if (!row) {
+                return middleware.sendError(res, "rest_profile_file_not_found");
+            }
+            if (row.storage === RESUME_STORAGE.CLOUDINARY && cloudinary.isReady()) {
+                return middleware.sendSuccess(res, "rest_keywords_success", { url: cloudinary.tempLink(row.cloudinary_public_id), file_name: row.original_name });
+            }
+            const bytes = row.storage === RESUME_STORAGE.CLOUDINARY
+                ? await cloudinary.readFile(row.cloudinary_public_id)
+                : await common.readEncryptedFile(row.stored_name);
+            res.set({
+                "Content-Type": FILE_CONTENT_TYPES[row.file_type],
+                "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(row.original_name)}`,
+                "Cache-Control": "no-store",
+            });
+            return res.send(bytes);
+        } catch (error) {
+            return middleware.sendServerError(res, "profileModule.openFile", error);
+        }
+    },
+
     // The card and the state of its background build. The app polls this every few seconds while
     // build.status is "building"
     async getProfile(request, res) {
@@ -191,6 +289,8 @@ const profileModule = {
                 await client.query("ROLLBACK");
                 return middleware.sendError(res, "rest_profile_not_allowed");
             }
+
+            await keepOwnFiles(client, userId, p);
 
             // What the resume said (if a build ran): decides which entries keep from_documents
             const existing = await client.query(

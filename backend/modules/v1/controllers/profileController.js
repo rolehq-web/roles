@@ -10,6 +10,14 @@ const profileController = {
         return profileModule.autoBuild(request, res);
     },
 
+    async uploadFile(request, res) {
+        return profileModule.uploadFile(request, res);
+    },
+
+    async openFile(request, res) {
+        return profileModule.openFile(request, res);
+    },
+
     async saveProfile(request, res) {
         return profileModule.saveProfile(request, res);
     },

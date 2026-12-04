@@ -7,7 +7,8 @@ import { Avatar } from '@/components/ui/Avatar';
 import { repTier, MY_RECRUITER_CREDITS } from '@/features/app/lib/reputation';
 import { useRole } from '@/store/session-store';
 import { openModal, toast } from '@/store/ui-store';
-import { useApp, anyHired, findProfile, isClosedChat, openProfile } from '@/store/app-store';
+import { useApp, anyHired, findProfile, isClosedChat, openProfile, syncChats, loadChat, loadOlderChat, pollChat, sendChatFile } from '@/store/app-store';
+import { useMatchingSync } from '@/features/matching/hooks';
 import { lastPreview, Message } from './Messages';
 
 const ATTACH_ACCEPT: Record<string, string> = { Photo: 'image/*', File: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip' };
@@ -17,6 +18,7 @@ function ChatItem({ id, on }: { id: string; on: boolean }) {
   const role = useRole();
   const p = useApp((s) => findProfile(s, id));
   const msgs = useApp((s) => s.threads[role][id]);
+  const live = useApp((s) => s.live.chats[id]);
   const hasNote = useApp((s) => !!s.notes[id]);
   const closed = useApp((s) => isClosedChat(s, role, id));
   const set = useApp((s) => s.set);
@@ -116,8 +118,9 @@ function ChatItem({ id, on }: { id: string; on: boolean }) {
           <Avatar ini={p.ini} color={p.color} />
           <div className="grow">
             <div className="nm">{p.name}</div>
-            <div className="pv">{lastPreview(msgs)}</div>
+            <div className="pv">{live && !live.loaded ? live.preview : lastPreview(msgs) || live?.preview}</div>
           </div>
+          {live && live.unread > 0 && !on && <span className="unread">{live.unread}</span>}
         </button>
         {role === 'employer' && (
           <button className={hasNote ? 'cnote has' : 'cnote'} title={'Notes on ' + p.name} aria-label={'Notes on ' + p.name} onClick={() => openModal('notes', id)}>
@@ -141,6 +144,7 @@ function LogoAvatar({ round }: { round?: boolean }) {
 /** Message box with attachments (and meeting scheduling for recruiters). */
 function Composer() {
   const role = useRole();
+  const live = useApp((s) => !!s.live.chats[s.chatSel[role]]);
   const attachOpen = useApp((s) => s.attachOpen);
   const set = useApp((s) => s.set);
   const [text, setText] = useState('');
@@ -159,6 +163,10 @@ function Composer() {
       if (!f) return;
       if (f.size > 10 * 1048576) return toast(f.name + ' is larger than 10 MB.');
       if (kind === 'Photo' && !/^image\//.test(f.type)) return toast('Choose an image file.');
+      if (live) {
+        void sendChatFile(f);
+        return;
+      }
       useApp.getState().attachFile({ name: f.name, size: f.size, img: /^image\//.test(f.type), url: URL.createObjectURL(f) });
     };
     i.click();
@@ -175,10 +183,12 @@ function Composer() {
             <Icon name="file" size={18} />
             File
           </button>
-          <button onClick={() => useApp.getState().attach('Resume from rôle.')}>
-            <Icon name="user" size={18} />
-            Resume (from rôle.)
-          </button>
+          {(!live || role === 'candidate') && (
+            <button onClick={() => useApp.getState().attach('Resume from rôle.')}>
+              <Icon name="user" size={18} />
+              Resume (from rôle.)
+            </button>
+          )}
         </div>
       )}
       <button
@@ -190,12 +200,12 @@ function Composer() {
       >
         <Icon name="clip" size={18} />
       </button>
-      {role === 'employer' && (
+      {role === 'employer' && !live && (
         <button className="iconb" style={{ color: 'var(--text)', borderColor: 'var(--line)' }} aria-label="Schedule a meeting" onClick={() => openModal('meeting')}>
           <Icon name="cal" size={18} />
         </button>
       )}
-      <input placeholder="Write a message" aria-label="Write a message" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} />
+      <input placeholder="Write a message" aria-label="Write a message" maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} />
       <button className="btn clay" onClick={send}>
         Send
       </button>
@@ -205,6 +215,8 @@ function Composer() {
 
 function ClosedBar({ id }: { id: string }) {
   const role = useRole();
+  const live = useApp((s) => !!s.live.chats[id]);
+  if (live) return <div className="closedbar">This chat is closed and read-only. The other account is no longer on rôle.</div>;
   return (
     <div className="closedbar">
       This chat is closed and read-only.{role === 'employer' ? ' Your notes stay until you delete the chat.' : ''} Swipe left or long-press it in the list to delete it, or{' '}
@@ -219,6 +231,7 @@ function ClosedBar({ id }: { id: string }) {
 /** Buttons at the top of a chat: recruiter records the outcome, job seeker confirms the rôle. */
 function ThreadActions({ id }: { id: string }) {
   const role = useRole();
+  const live = useApp((s) => !!s.live.chats[id]);
   const closed = useApp((s) => isClosedChat(s, role, id));
   const hired = useApp((s) => !!s.hired[id]);
   const someoneHired = useApp((s) => anyHired(s));
@@ -226,6 +239,14 @@ function ThreadActions({ id }: { id: string }) {
   const markHired = useApp((s) => s.markHired);
   const confirmJoin = useApp((s) => s.confirmJoin);
   const ink = { color: 'var(--sand)', borderColor: 'var(--line-ink)' };
+  // backend chats: hire / not selected / confirm rôle are not saved on the server yet, so only notes show
+  if (live)
+    return role === 'employer' ? (
+      <button className="btn line sm" style={ink} onClick={() => openModal('notes', id)}>
+        <Icon name="note" size={15} />
+        Notes
+      </button>
+    ) : null;
   if (role === 'employer')
     return (
       <>
@@ -269,11 +290,12 @@ function ThreadActions({ id }: { id: string }) {
 
 function Prompt({ id }: { id: string }) {
   const role = useRole();
+  const live = useApp((s) => !!s.live.chats[id]);
   const closed = useApp((s) => isClosedChat(s, role, id));
   const hired = useApp((s) => !!s.hired[id]);
   const someoneHired = useApp((s) => anyHired(s));
   const conf = useApp((s) => s.conf);
-  if (closed) return null;
+  if (closed || live) return null;
   if (role === 'employer') {
     if (hired) return null;
     const t = repTier(MY_RECRUITER_CREDITS);
@@ -301,21 +323,53 @@ function Prompt({ id }: { id: string }) {
 export function Chat() {
   const router = useRouter();
   const role = useRole();
+  useMatchingSync();
   const sel = useApp((s) => s.chatSel[role]);
   const threads = useApp((s) => s.threads[role]);
   const sys = useApp((s) => s.sys[role]);
   const unread = useApp((s) => s.unread[role]);
   const x = useApp((s) => findProfile(s, sel));
   const closed = useApp((s) => isClosedChat(s, role, sel));
+  const order = useApp((s) => s.live.chatOrder);
+  const liveChat = useApp((s) => s.live.chats[sel]);
   const set = useApp((s) => s.set);
   const tb = useRef<HTMLDivElement>(null);
-  const ids = Object.keys(threads).filter((k) => k !== 'role');
+  const older = useRef(false);
+  // backend chats newest first, then any chat that only lives in this browser
+  const ids = [...order.filter((k) => threads[k]), ...Object.keys(threads).filter((k) => k !== 'role' && order.indexOf(k) < 0)];
   const isSys = sel === 'role' || !x || !threads[sel];
   const msgs = isSys ? undefined : threads[sel];
+  const liveLoaded = !!liveChat?.loaded;
+
+  // the list (unread counts, new chats) every 15 s while the screen is open
+  useEffect(() => {
+    void syncChats();
+    const t = setInterval(() => void syncChats(), 15000);
+    return () => clearInterval(t);
+  }, [role]);
+
+  // the open thread: load it, then ask for new messages every 4 s
+  useEffect(() => {
+    if (!useApp.getState().live.chats[sel]) return;
+    if (!liveLoaded) {
+      void loadChat(sel);
+      return;
+    }
+    const t = setInterval(() => void pollChat(sel), 4000);
+    return () => clearInterval(t);
+  }, [sel, liveLoaded, order.length]);
 
   useEffect(() => {
+    // loading older messages keeps the place; anything else scrolls to the newest
+    if (older.current) {
+      older.current = false;
+      return;
+    }
     if (tb.current) tb.current.scrollTop = tb.current.scrollHeight;
   }, [msgs?.length, sel]);
+
+  const lastMine = msgs ? [...msgs].reverse().find((m) => m.mine && m.id) : undefined;
+  const seen = !!(liveChat && lastMine?.id && liveChat.seenUpTo >= lastMine.id);
 
   const last = sys[sys.length - 1];
 
@@ -397,9 +451,29 @@ export function Chat() {
             </div>
             <Prompt id={sel} />
             <div className="tb" id="tb" ref={tb}>
+              {liveChat?.hasMore && (
+                <button
+                  className="link"
+                  style={{ alignSelf: 'center', fontSize: 13 }}
+                  onClick={() => {
+                    older.current = true;
+                    void loadOlderChat(sel);
+                  }}
+                >
+                  Load older messages
+                </button>
+              )}
+              {liveChat && !liveChat.loaded && <div className="muted" style={{ alignSelf: 'center', fontSize: 13 }}>Loading messages…</div>}
+              {liveChat?.loaded && !msgs!.length && (
+                <div className="auto">
+                  <div className="al">You matched</div>
+                  Say hello. Messages here are only between the two of you.
+                </div>
+              )}
               {msgs!.map((m, i) => (
-                <Message key={i} m={m} />
+                <Message key={m.id ?? 'l' + i} m={m} />
               ))}
+              {seen && <div style={{ alignSelf: 'flex-end', fontSize: 12, color: 'var(--on-ink-3)' }}>Seen</div>}
             </div>
             {closed ? <ClosedBar id={sel} /> : <Composer />}
           </div>

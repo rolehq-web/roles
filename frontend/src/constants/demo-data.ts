@@ -1,5 +1,5 @@
-/* Sample people, companies and copy shown inside the app until those screens get their own APIs
-   (discover, requests, matches, chat, profiles). Same content as the design mockup. */
+/* Sample copy for the in-app screens that have no API yet (chat, invite, help…), and the shapes the Discover /
+   Requests / Matches screens draw (Profile; backend cards are turned into it by features/matching/lib/cards.ts). */
 
 export interface Profile {
   id: string;
@@ -20,23 +20,20 @@ export interface Profile {
   dob?: string;
   gender?: string;
   dis?: string;
+  /** Set for cards that come from the backend (Discover, Requests, Matches). */
+  live?: LiveCard;
 }
 
-export const COMPANIES: Profile[] = [
-  { id: 'meraki', ini: 'SM', name: 'Studio Meraki', sub: 'Brand and digital agency · 24 people', fit: 79, color: 'var(--olive)', desc: 'Small studio with direct client contact for every designer on the team. Hiring for a product designer who can own work end to end.', stats: [['Pay', '₹12–16 LPA'], ['Location', 'Mumbai · Hybrid'], ['Contract', 'Full-time'], ['Status', 'Hiring now']], tags: ['Branding', 'Figma', 'Client work'], strengths: 'Small team, direct client contact', growth: 'Fast pace, light process', ref: 'Referred 5 people · 3 landed an interview', role: 'Product Designer' },
-  { id: 'supari', ini: 'SS', name: 'Supari Studios', sub: 'Content studio · 40 people', fit: 66, color: 'var(--ink-600)', desc: 'Produces branded video and social content for direct-to-consumer and media clients.', stats: [['Pay', '₹65–90k/mo'], ['Location', 'Mumbai · Remote'], ['Contract', 'Contract'], ['Status', 'Hiring now']], tags: ['Video', 'Motion', 'Social'], strengths: 'Varied client mix', growth: 'Tight turnarounds', ref: '', role: 'Motion Designer' },
-  { id: 'kaleido', ini: 'KF', name: 'Kaleido Films', sub: 'Film production · 18 people', fit: 72, color: 'var(--clay)', desc: 'Independent production house working on ad films and short documentaries across Mumbai and Pune.', stats: [['Pay', '₹9–13 LPA'], ['Location', 'Mumbai · On-site'], ['Contract', 'Full-time'], ['Status', 'Hiring now']], tags: ['Production', 'Edit', 'Graphics'], strengths: 'Creative freedom', growth: 'Long shoot days', ref: 'Referred 2 people · 1 landed an interview', role: 'Graphic Designer' },
-  { id: 'northline', ini: 'NA', name: 'Northline Accounts', sub: 'Accounting firm · 32 people', fit: 58, color: 'var(--olive)', desc: 'Mid-sized firm serving growing businesses. Looking for a design-minded analyst to build client reports.', stats: [['Pay', '₹8–11 LPA'], ['Location', 'Mumbai · Hybrid'], ['Contract', 'Full-time'], ['Status', 'Hiring now']], tags: ['Reporting', 'Excel', 'Tally'], strengths: 'Stable, structured work', growth: 'Formal hierarchy', ref: '', role: 'Business Analyst' },
-];
-
-export const PEOPLE: Profile[] = [
-  { id: 'aarav', ini: 'AS', dob: '12 Mar 1996', gender: 'Male', name: 'Aarav Shah', sub: 'Senior Product Designer · 6 yrs', fit: 82, color: 'var(--clay)', desc: 'Product designer across fintech and health. Ships fast without losing craft. Led the onboarding redesign that lifted activation by a fifth.', stats: [['Salary', '₹18–22 LPA'], ['Location', 'Mumbai · Hybrid'], ['Notice', '30 days'], ['Contract', 'Full-time']], tags: ['Figma', 'Product Design', 'Prototyping'], strengths: 'Ships fast, writes clearly', growth: 'New to managing teams', ref: 'Halcyon Advertising has referred Aarav Shah', refBy: 'Halcyon Advertising', refNote: 'One of the most dependable designers we have worked with.', role: 'Senior Product Designer' },
-  { id: 'priya', ini: 'PN', dob: '3 Aug 1995', gender: 'Female', name: 'Priya Nair', sub: 'Brand Strategist · 6 yrs', fit: 88, color: 'var(--olive)', desc: 'Built the positioning for two direct-to-consumer brands that crossed one hundred crore.', stats: [['Salary', '₹22–30 LPA'], ['Location', 'Mumbai · Hybrid'], ['Notice', '60 days'], ['Contract', 'Full-time']], tags: ['Strategy', 'Copywriting', 'Research'], strengths: 'Sharp positioning', growth: 'New to enterprise clients', ref: 'Studio Meraki has referred Priya Nair', refBy: 'Studio Meraki', refNote: '', role: 'Brand Strategist' },
-  { id: 'kabir', ini: 'KS', dob: '21 Jan 1998', gender: 'Prefer not to say', name: 'Kabir Shah', sub: 'Art Director · 5 yrs', fit: 71, color: 'var(--ink-600)', desc: 'Leads art direction across campaign and packaging work for two Mumbai studios.', stats: [['Salary', '₹16–22 LPA'], ['Location', 'Mumbai · Hybrid'], ['Notice', '30 days'], ['Contract', 'Full-time']], tags: ['Art Direction', 'Branding'], strengths: 'Strong visual systems', growth: 'Limited team leadership', ref: '', role: 'Art Director' },
-  { id: 'rhea', ini: 'RD', dob: '18 May 1999', gender: 'Female', name: 'Rhea Desai', sub: 'Motion Designer · 4 yrs', fit: 74, color: 'var(--olive)', desc: 'Motion designer for brand films and social campaigns. Comfortable from storyboard to final render.', stats: [['Salary', '₹60–85k/mo'], ['Location', 'Mumbai · Remote'], ['Notice', '15 days'], ['Contract', 'Contract']], tags: ['After Effects', 'Motion', 'Storyboarding'], strengths: 'Clean timing, quick turnarounds', growth: 'Limited 3D experience', ref: '', role: 'Motion Designer' },
-  { id: 'zoya', ini: 'ZK', dob: '2 Feb 2003', gender: 'Female', name: 'Zoya Khan', sub: 'Design Student · final year', fit: 69, color: 'var(--clay)', desc: 'Final year design student with three studio projects and a strong sketchbook habit.', stats: [['Stipend', '₹20–25k/mo'], ['Location', 'Mumbai · On-site'], ['Notice', 'Immediate'], ['Contract', 'Internship']], tags: ['Figma', 'Illustration'], strengths: 'Learns fast, takes feedback well', growth: 'No client experience yet', ref: '', role: 'Design Intern' },
-  { id: 'ananya', ini: 'AI', dob: '9 Nov 1992', gender: 'Female', dis: 'Low vision', name: 'Ananya Iyer', sub: 'Content Lead · 7 yrs', fit: 64, color: 'var(--clay)', desc: 'Editorial lead who built a content engine from zero to two hundred thousand monthly readers.', stats: [['Salary', '₹28–36 LPA'], ['Location', 'Mumbai · Remote'], ['Notice', '90 days'], ['Contract', 'Full-time']], tags: ['Editorial', 'SEO'], strengths: 'Clear structure, steady output', growth: 'Light on video', ref: '', role: 'Content Lead' },
-];
+/** What a backend card adds to a Profile: ids for the APIs, the fit checks, and the details its page shows. */
+export interface LiveCard {
+  kind: 'job' | 'candidate';
+  jobId: number;
+  candidateId?: number;
+  requestId?: number;
+  matchId?: number;
+  passId?: number;
+  card: import('@/types/api').MatchCard;
+}
 
 export interface ReceivedRequest {
   id: string;
@@ -48,32 +45,9 @@ export interface ReceivedRequest {
 export interface SentRequest {
   id: string;
   st: string;
+  /** Backend requests: waiting, declined or expired. */
+  status?: 'pending' | 'declined' | 'expired';
 }
-
-export const REQ_SEED: { candidate: ReceivedRequest[]; employer: ReceivedRequest[] } = {
-  candidate: [
-    { id: 'meraki', start: 14, d: 'Wants to talk about the Product Designer rôle. They liked your onboarding case study.', exp: 12 },
-    { id: 'kaleido', start: 30, d: 'Reached out after seeing your verified work history.', exp: 5 },
-  ],
-  employer: [
-    { id: 'aarav', job: 0, d: 'Applied for Product Designer. Verified work history and two referrals.', exp: 9 },
-    { id: 'priya', job: 0, d: 'Built the positioning for two direct-to-consumer brands that crossed one hundred crore.', exp: 12 },
-    { id: 'kabir', job: 0, d: 'Leads art direction across campaign and packaging work for two Mumbai studios.', exp: 5 },
-    { id: 'rhea', job: 2, d: 'Applied for Motion Designer. Reel attached with three brand films.', exp: 11 },
-    { id: 'zoya', job: 1, d: 'Applied for Design Intern. Portfolio of three studio projects attached.', exp: 14 },
-  ],
-};
-
-export const SENT_SEED: { candidate: SentRequest[]; employer: SentRequest[] } = {
-  candidate: [{ id: 'supari', st: 'Sent 2 days ago' }, { id: 'northline', st: 'Sent 6 days ago' }],
-  employer: [{ id: 'ananya', st: 'Sent 3 days ago' }],
-};
-
-export const RESUMES_SEED = [
-  { n: 'Product Design: Senior', m: '240 KB · Updated 12 Aug 2026', def: true, tags: ['Product Design', 'Figma'] },
-  { n: 'Brand and Art Direction', m: '198 KB · Updated 3 Jul 2026', def: false, tags: ['Art Direction', 'Branding'] },
-  { n: 'Freelance and Case Studies', m: '312 KB · Updated 28 Jun 2026', def: false, tags: ['Freelance', 'Prototyping'] },
-];
 
 export const FILTERS: Record<'candidate' | 'employer', Array<[string, string[]]>> = {
   candidate: [

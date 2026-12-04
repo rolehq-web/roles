@@ -7,16 +7,10 @@ import { useRole } from '@/store/session-store';
 import { openModal, useUi } from '@/store/ui-store';
 import { useApp, allDeck, findProfile, openProfile } from '@/store/app-store';
 import type { Profile } from '@/constants/demo-data';
-import type { Role } from '@/types/api';
 import { SwipeCard } from '@/features/app/components/SwipeCard';
 import { DeckTable } from '@/features/discover/components/DeckTable';
 import { replayClass, useCardDrag, useDeckGestures, useFitDeck } from '@/features/discover/hooks/useCardDrag';
-
-function availability(x: Profile, role: Role, ghost: boolean) {
-  if (role === 'candidate') return ghost ? 'Not hiring' : x.stats[3][1];
-  const n = parseInt(x.stats[2][1], 10);
-  return isNaN(n) ? 'Immediately' : n <= 30 ? 'Within a month' : n <= 60 ? 'Within 2 months' : 'In 3 months';
-}
+import { useMatchingSync } from '@/features/matching/hooks';
 
 /** Your matches as cards on the table: swipe only browses them. */
 function MatchDeck({ list }: { list: Profile[] }) {
@@ -101,12 +95,12 @@ function MatchDeck({ list }: { list: Profile[] }) {
 
 export function Matches() {
   const role = useRole();
+  const loaded = useMatchingSync();
   const tab = useApp((s) => s.mTab);
   const matched = useApp((s) => s.matched[role]);
   const rejected = useApp((s) => s.rejected[role]);
   const people = useApp((s) => s.people);
   const companies = useApp((s) => s.companies);
-  const ghostE = useApp((s) => s.ghostE);
   const undo = useApp((s) => s.undoReject);
   const set = useApp((s) => s.set);
   const st = { people, companies };
@@ -128,7 +122,7 @@ export function Matches() {
         ) : (
           <div className="wrap" style={{ paddingTop: 20 }}>
             <div className="panel" style={{ textAlign: 'center', padding: 60, maxWidth: 720 }}>
-              <div className="h-m">No matches yet</div>
+              <div className="h-m">{loaded ? 'No matches yet' : 'Loading your matches…'}</div>
               <p className="sub mt8">When a request is accepted on either side, the match shows up here as a card.</p>
             </div>
           </div>
@@ -137,7 +131,8 @@ export function Matches() {
     );
 
   const cand = role === 'candidate';
-  const all = allDeck(useApp.getState(), role);
+  // matches first, then the rest of your cards (deck and requests)
+  const all = [...list, ...allDeck(useApp.getState(), role).filter((x) => matched.indexOf(x.id) < 0)];
   return (
     <div className="wrap">
       <div className="row" style={{ gap: 16, flexWrap: 'wrap' }}>
@@ -148,12 +143,11 @@ export function Matches() {
           <div className="tblw"><table className="tbl">
             <thead>
               <tr>
-                <th>{cand ? 'Company' : 'Candidate'}</th>
+                <th>{cand ? 'Company' : 'Job seeker'}</th>
                 <th>Rôle</th>
-                <th>{cand ? 'Pay' : 'Salary'}</th>
+                <th>{cand ? 'Pay' : 'Experience'}</th>
                 <th>Location</th>
-                <th>{cand ? 'Contract' : 'Notice'}</th>
-                <th>Availability</th>
+                <th>{cand ? 'Contract' : 'Looking for'}</th>
                 <th>Fit</th>
                 <th>Status</th>
                 {!cand && <th>Notes</th>}
@@ -168,10 +162,9 @@ export function Matches() {
                       <b>{x.name}</b>
                     </td>
                     <td>{x.role}</td>
-                    <td>{x.stats[0][1]}</td>
-                    <td>{x.stats[1][1]}</td>
-                    <td>{x.stats[2][1]}</td>
-                    <td>{availability(x, role, cand && x.id === 'meraki' && ghostE)}</td>
+                    <td>{x.stats[0]?.[1]}</td>
+                    <td>{x.stats[1]?.[1]}</td>
+                    <td>{x.stats[2]?.[1]}</td>
                     <td>{x.fit}%</td>
                     <td>
                       <span className={'stp ' + (acc ? 'a' : 'p')}>

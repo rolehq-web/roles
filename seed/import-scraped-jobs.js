@@ -37,6 +37,11 @@ function jobType(j) {
   if (/freelanc/.test(t)) return 'freelance';
   return 'full_time';
 }
+// "2-5 Yrs" → [2, 5]; anything else → not stated
+function experience(e) {
+  const m = String(e || '').match(/(\d{1,2})\s*-\s*(\d{1,2})\s*Yrs/i);
+  return m && Number(m[2]) >= Number(m[1]) ? [Number(m[1]), Number(m[2])] : [null, null];
+}
 function workMode(l) { return /remote/i.test(l) ? 'remote' : /hybrid/i.test(l) ? 'hybrid' : 'onsite'; }
 
 let sql = `-- Generated from ${path.basename(src)} on ${new Date().toISOString()}
@@ -74,6 +79,7 @@ let nJobs = 0, nRaw = 0;
 for (const j of data.naukri || []) {
   if (!j.title) continue;
   const [smin, smax] = salary(j.salary);
+  const [emin, emax] = experience(j.experience);
   const desc = cut([
     j.job_description,
     j.experience && 'Experience: ' + j.experience,
@@ -88,8 +94,8 @@ for (const j of data.naukri || []) {
   VALUES ('naukri', ${q(cut(j.title, 256))}, ${q(cut(j.company, 256))}, ${q(cut(j.experience, 64))}, ${q(cut(j.salary, 128))}, ${q(cut(j.location, 512))}, ${q(cut(j.posted, 64))}, ${q(j.skills)}, ${q(j.job_description)}, ${q(j.link)}, ${rating === null ? 'NULL' : Number(rating)}, ${q(j.company_reviews)}, ${q(j.company_page)})
   ON CONFLICT (link) WHERE link IS NOT NULL DO NOTHING RETURNING id
 ), jb AS (
-  INSERT INTO jobs (employer_id, title, company_name, location, job_type, work_mode, salary_min, salary_max, description, created_at)
-  SELECT (SELECT id FROM users WHERE email = 'scraped-jobs@role.local' AND is_deleted = 0), ${q(cut(j.title, 128))}, ${q(cut(j.company || 'Company', 128))}, ${q(cut(j.location || 'India', 128))}, '${jobType(j)}', '${workMode(j.location)}', ${smin ?? 'NULL'}, ${smax ?? 'NULL'}, ${q(desc)}, '${postedAt(j.posted)}'
+  INSERT INTO jobs (employer_id, title, company_name, location, job_type, work_mode, salary_min, salary_max, experience_min, experience_max, description, created_at)
+  SELECT (SELECT id FROM users WHERE email = 'scraped-jobs@role.local' AND is_deleted = 0), ${q(cut(j.title, 128))}, ${q(cut(j.company || 'Company', 128))}, ${q(cut(j.location || 'India', 128))}, '${jobType(j)}', '${workMode(j.location)}', ${smin ?? 'NULL'}, ${smax ?? 'NULL'}, ${emin ?? 'NULL'}, ${emax ?? 'NULL'}, ${q(desc)}, '${postedAt(j.posted)}'
   FROM r RETURNING id
 )
 UPDATE scraped_jobs SET job_id = (SELECT id FROM jb) WHERE id = (SELECT id FROM r);

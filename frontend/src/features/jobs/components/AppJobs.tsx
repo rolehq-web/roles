@@ -10,6 +10,7 @@ import { useApp, ROLES_BASE } from '@/store/app-store';
 import { useJobs } from '../store';
 import { useJobFacets } from '../hooks';
 import { JobsBrowser } from './JobsBrowser';
+import { useMatchingSync } from '@/features/matching/hooks';
 
 /** Job seeker: every job, with Applied and Saved tabs. */
 function SeekerJobs() {
@@ -18,7 +19,7 @@ function SeekerJobs() {
   const saved = useJobs((s) => s.saved.length);
   const [tab, setTab] = useState<'all' | 'applied' | 'saved'>('all');
   return (
-    <div className="wrap injobs" style={{ maxWidth: 1300 }}>
+    <div className="wrap injobs" style={{ maxWidth: 1640 }}>
       <Segmented
         className="ajtabs"
         value={tab}
@@ -37,6 +38,7 @@ function SeekerJobs() {
 /** Recruiter: their open rôles with applicants, edit and delete. */
 function RecruiterJobs() {
   const router = useRouter();
+  useMatchingSync(); // the recruiter's real open jobs (and the requests on each)
   const roles = useApp((s) => s.roles);
   const req = useApp((s) => s.req.employer);
   const set = useApp((s) => s.set);

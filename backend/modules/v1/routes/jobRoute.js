@@ -26,6 +26,9 @@ jobRoutes.get("/guest/:id", guestLimit, jobController.getJob);
 jobRoutes.post("/:id/apply", candidates, jobController.applyJob);
 
 // ---------- Recruiters ----------
+// Their open jobs with the requests waiting for an answer. Before "/:id" routes
+jobRoutes.get("/mine", recruiters, jobController.listMyJobs);
+
 jobRoutes.post("/", recruiters, middleware.validateJoi(createJobSchema), jobController.createJob);
 
 export default jobRoutes;

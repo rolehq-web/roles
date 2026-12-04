@@ -3,6 +3,7 @@ import { Icon } from '@/components/ui/Icon';
 import { closeModal } from '@/store/ui-store';
 import { useSession } from '@/store/session-store';
 import { useJobs } from '../store';
+import { modeText, placeText } from '../lib/job-utils';
 
 /** Pop-up with the whole job and the Apply button. */
 export function JobDetailsModal({ jobKey }: { jobKey: string }) {
@@ -27,7 +28,7 @@ export function JobDetailsModal({ jobKey }: { jobKey: string }) {
       </div>
       <h2>{j.title}</h2>
       <div className="ss">
-        {j.loc}, India · {j.mode} · {j.exp} · {j.pay}
+        {[placeText(j), modeText(j), j.exp, j.pay].filter(Boolean).join(' · ')}
       </div>
       {j.skills.length > 0 && (
         <div className="jcs" style={{ margin: '8px 0 4px' }}>

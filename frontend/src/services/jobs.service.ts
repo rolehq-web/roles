@@ -13,9 +13,12 @@ export interface ListJobsQuery {
   work_mode?: ApiJob['work_mode'];
   salary_min?: number;
   salary_max?: number;
+  /** Years of experience the job seeker has: jobs whose range reaches into it (jobs that don't state it are left out). */
+  experience_min?: number;
+  experience_max?: number;
   /** Comma-separated job ids (saved / applied jobs). */
   ids?: string;
-  sort?: 'new' | 'salary';
+  sort?: 'new' | 'salary' | 'experience';
 }
 
 export interface CreateJobBody {
@@ -26,6 +29,8 @@ export interface CreateJobBody {
   work_mode: ApiJob['work_mode'];
   salary_min?: number;
   salary_max?: number;
+  experience_min?: number | null;
+  experience_max?: number | null;
   description: string;
 }
 

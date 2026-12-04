@@ -102,8 +102,20 @@ export function ReferralRecord({ id }: { id: string }) {
 export function RequestActions({ id, className = 'mt16', disabled, full }: { id: string; className?: string; disabled?: boolean; full?: boolean }) {
   const role = useRole();
   const recv = useApp((s) => s.req[role].some((r) => r.id === id));
+  const sentStatus = useApp((s) => s.sent[role].find((r) => r.id === id)?.status);
   const sent = useApp((s) => s.sent[role].some((r) => r.id === id));
   const answer = useApp((s) => s.answerReq);
+  if (sent && (sentStatus === 'declined' || sentStatus === 'expired'))
+    return (
+      <div className={className}>
+        <button className="btn line full" disabled style={{ opacity: 0.6 }}>
+          {sentStatus === 'declined' ? 'Request declined' : 'Request expired'}
+        </button>
+        <p className="sub mt8" style={{ fontSize: 12.5 }}>
+          {sentStatus === 'declined' ? 'They said no this time. Nothing more is sent.' : 'Nobody answered in 15 days. It may come back to your deck.'}
+        </p>
+      </div>
+    );
   if (recv)
     return (
       <div className={'row ' + className} style={{ gap: 12 }}>
@@ -144,11 +156,11 @@ export function RequestActions({ id, className = 'mt16', disabled, full }: { id:
   );
 }
 
-export function ReportLine({ date }: { date: string }) {
+export function ReportLine({ date, id }: { date?: string; id?: string }) {
   return (
     <div className="muted mt16" style={{ fontSize: 12.5, color: 'var(--clay)' }}>
-      Verification last refreshed {date} ·{' '}
-      <button className="link" onClick={() => openModal('report')}>
+      {date ? <>Verification last refreshed {date} · </> : null}
+      <button className="link" onClick={() => openModal('report', id)}>
         Report this profile
       </button>
     </div>

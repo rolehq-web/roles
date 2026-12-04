@@ -211,6 +211,8 @@ Each change asks for the current password. Wrong passwords count towards the log
 | POST `/account/phone/send-code` | `{ "country_code": "+91", "mobile_number": "9876543210" }` | `{ "expires_in_seconds": 300, "resend_after_seconds": 60 }` |
 | POST `/account/phone/verify` | `{ "country_code": "+91", "mobile_number": "...", "otp": "123456", "password": "..." }` | `{ "user": {...} }` |
 | DELETE `/account` | `{ "password": "..." }` | – |
+| GET `/account/settings` | – | `{ "ghost_mode": false, "candidate_type": "full_time", "company_type": null, "verification": { "status": "pending", "due_at": "..." }, "profile": { "status": "published", "headline": "...", "city": "Pune" }, "resumes": { "count": 2, "default_name": "My CV" } }` (`profile` / `resumes` null for recruiters) |
+| PUT `/account/ghost-mode` | `{ "on": true }` | `{ "ghost_mode": true }` |
 
 - The new email / number must not belong to another account (`rest_email_already_exists`,
   `rest_user_mobile_already_exists`) or be the current one (`rest_email_same`, `rest_mobile_same`).
@@ -225,7 +227,8 @@ Each change asks for the current password. Wrong passwords count towards the log
 Query (all optional, combined with AND): `page`, `limit` (max 50), `search` (title / company / location contains),
 `location` (contains), `company` (exact name), `job_type`, `exclude_job_type`, `work_mode`,
 `salary_min` / `salary_max` (₹ per year: jobs whose range reaches into it; jobs without a salary are left out),
-`ids` (up to 100 comma-separated job ids, e.g. the visitor's saved jobs), `sort` (`new` default | `salary` highest first).
+`experience_min` / `experience_max` (years, 0–50: same rule; jobs that don't state experience are left out),
+`ids` (up to 100 comma-separated job ids, e.g. the visitor's saved jobs), `sort` (`new` default | `salary` highest first | `experience` least first).
 - `job_type` / `exclude_job_type`: `full_time` | `part_time` | `freelance` | `internship`
 - `work_mode`: `onsite` | `remote` | `hybrid`
 
@@ -237,6 +240,7 @@ Response `data`:
       "id": 1, "title": "...", "company_name": "...", "location": "...",
       "job_type": "full_time", "work_mode": "remote",
       "salary_min": 300000, "salary_max": 600000,
+      "experience_min": 2, "experience_max": 5,
       "description": "...", "posted_at": "..."
     }
   ],
@@ -277,10 +281,13 @@ Success `data`:
   "work_mode": "hybrid",
   "salary_min": 300000,
   "salary_max": 600000,
+  "experience_min": 2,
+  "experience_max": 5,
   "description": "At least 10 characters"
 }
 ```
 - Salary = ₹ per year, optional; `salary_max` ≥ `salary_min`.
+- Experience = years (0–50), optional; `experience_max` ≥ `experience_min`.
 - Success `data`: `{ "job": {...} }`
 - Founder limit reached → `code: 0`, `data: { "job_listings": N }`.
 
@@ -341,3 +348,72 @@ Only while `next_step` is `build_profile` (else `code: 0`); 20 per 15 min per IP
 - `full_name`, `strengths`, `growth_areas` required. Saves and publishes the card.
 - The first save moves the user to `next_step: active` (into the app). Success `data`: `{ "profile", "is_steps", "next_step", "current_step" }`.
 - Also used later to edit the card (`next_step` `active`).
+
+---
+
+## 6. Resumes (candidate, token required)
+
+Every answer: `{ "resumes": [{ "id": 4, "name": "My CV", "tags": ["Figma"], "file_name": "My CV.pdf", "file_type": "pdf",
+"size_bytes": 240000, "is_default": true, "from_verification": false, "uploaded_at": "..." }], "limits": { "max": 10, "max_mb": 5, "types": ["pdf", "doc", "docx"] } }`.
+The resume files uploaded during verification (`resume`, `resume_docs` steps) appear here the first time the list is read.
+
+| Method & URL | Body | Notes |
+|---|---|---|
+| GET `/resumes` | – | default first, then newest |
+| POST `/resumes/upload-signature` | `{ "file_type": "pdf" }` | `{ "upload_url", "api_key", "signature", "folder": "resumes/6", "public_id": "<uuid>.pdf", "timestamp", "type": "authenticated", "max_mb": 5 }`: post the file plus every field except `upload_url` / `max_mb` to `upload_url` (Cloudinary) |
+| POST `/resumes` | `{ "public_id", "version", "signature" }` from Cloudinary's answer, plus `file_name`, `name` (optional, ≤ 64), `tags` (optional, "Product Design, Figma") | checked and saved; becomes the default; `rest_resume_upload_invalid`, `rest_resume_duplicate`, `rest_resume_limit`, `rest_file_type_not_allowed` |
+| PUT `/resumes/:id/default` | – | |
+| DELETE `/resumes/:id` | – | deleting the default makes the newest one left the default |
+| GET `/resumes/:id/link` | – | `{ "url": "https://api.cloudinary.com/...", "expires_in_seconds": 300 }`: open the resume from Cloudinary (`url` null while it is still on our server) |
+| GET `/resumes/:id/file` | – | the file itself (not JSON), `Content-Disposition: inline` |
+
+---
+
+## 7. Matching (token required, both roles, in the app)
+
+Job seekers swipe on jobs; recruiters swipe on job seekers for one of their jobs. Right = request, left = pass.
+A request accepted by the other side (or both sides asking for the same job) = a match: names, contact details and the
+resume open up only then.
+
+| Method & URL | Body / query | Response `data` |
+|---|---|---|
+| GET `/matching/deck` | recruiters: `?job_id=` (optional) | `{ "cards": [card], "job_id": 166, "can_request": true }` best fit first |
+| POST `/matching/swipe` | `{ "job_id": 166, "candidate_id": 44 (recruiters), "action": "pass" \| "request" }` | `{ "passed": true }`, `{ "request": { "id", "expires_at", "days_left" } }` or `{ "match": match }` |
+| GET `/matching/requests` | `?box=received\|sent` | `{ "requests": [{ "id", "status", "created_at", "expires_at", "days_left", "card" }] }` |
+| POST `/matching/requests/:id/accept` | – | `{ "match": { "id", "matched_at", "card" } }` |
+| POST `/matching/requests/:id/decline` | – | `{ "declined": true }` |
+| GET `/matching/matches` | – | `{ "matches": [{ "id", "matched_at", "card" }] }` (cards with names and contact details) |
+| GET `/matching/matches/:id/resume` | recruiters | `{ "url", "file_name" }` (Cloudinary) or the file itself |
+| GET `/matching/passes` | – | `{ "passes": [{ "id", "card" }] }` |
+| DELETE `/matching/passes/:id` | – | `{ "restored": true }` |
+| GET `/jobs/mine` | recruiters | `{ "jobs": [{ ...job, "pending_requests": 2 }] }` |
+
+Job card: `{ "card_id": "job-166", "kind": "job", "job": {...}, "company_verified": false, "fit": { "score": 72, "parts": [{ "key", "label", "got", "max" }] }, "recruiter": null | { "full_name", "email", "phone" } }`.
+Job seeker card: `{ "card_id": "c44-j166", "kind": "candidate", "candidate_id": 44, "job": { "id", "title", "company_name" }, "fit", "person": { "headline", "city", "about", "skills", "experience", "education", "certifications", "projects", "strengths", "growth_areas", "experience_months", "verified" } }`, plus `full_name`, `email`, `phone`, `date_of_birth`, `gender`, `disability` after a match.
+Requests expire after 15 days.
+
+---
+
+## 8. Chat (token required, both roles; one thread per match)
+
+| Method & URL | Body / query | Response `data` |
+|---|---|---|
+| GET `/chats` | – | `{ "chats": [{ "match_id", "card_id", "status", "unread", "last_message": { "id", "kind", "preview", "mine", "created_at" } \| null, "updated_at" }], "unread_total" }` |
+| GET `/chats/:matchId/messages` | `?before=<id>` or `?after=<id>` (optional) | `{ "match_id", "status", "messages": [message], "has_more", "seen_up_to" }` (oldest → newest, 50 a page) |
+| POST `/chats/:matchId/messages` | `{ "text": "..." }` or `{ "resume": true }` (job seekers) | `{ "message": message }` |
+| POST `/chats/:matchId/files` | form-data `file` (PDF, JPG, PNG, DOC, DOCX, 10 MB) | `{ "message": message }` |
+| GET `/chats/:matchId/messages/:messageId/file` | – | `{ "url", "file_name" }` (Cloudinary) or the file itself |
+| POST `/chats/:matchId/read` | `{ "message_id": 42 }` | `{ "read_id": 42 }` |
+
+Message: `{ "id", "kind": "text" | "file" | "resume", "text", "file": { "name", "type", "size" } | null, "mine", "created_at" }`.
+Poll `?after=<last id>` every few seconds while a chat is open.
+
+---
+
+## 9. Card files and reports (token required)
+
+| Method & URL | Body | Response `data` |
+|---|---|---|
+| POST `/profile/files` | form-data `file` (PDF, JPG, PNG, DOC, DOCX, 10 MB) + `purpose`: `proof` \| `project` | `{ "file": { "id", "name", "type", "size" } }`: put `proof_file_id` on an entry or `file_id` on a project, then `PUT /profile` |
+| GET `/profile/files/:id` | – | `{ "url", "file_name" }` (Cloudinary) or the file; for the owner or a matched recruiter |
+| POST `/reports` | `{ "job_id": 12 }` or `{ "candidate_id": 44 }` (or neither), `"reason": "fee" \| "fake" \| "abuse" \| "other"`, `"note"` (optional) | `{ "report_id" }` |

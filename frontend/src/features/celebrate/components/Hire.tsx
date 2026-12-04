@@ -7,7 +7,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Icon } from '@/components/ui/Icon';
 import { useRole } from '@/store/session-store';
 import { toast } from '@/store/ui-store';
-import { useApp, findProfile } from '@/store/app-store';
+import { useApp, findProfile, NOBODY } from '@/store/app-store';
 import { useMe } from '@/features/app/hooks';
 import { RepBadge } from '@/features/app/components/badges';
 import { Confetti } from './Confetti';
@@ -26,7 +26,7 @@ export function Hire() {
   const router = useRouter();
   const cand = useRole() === 'candidate';
   const me = useMe();
-  const x = useApp((s) => findProfile(s, s.pid) || s.people[0]);
+  const x = useApp((s) => findProfile(s, s.pid) || NOBODY);
   return (
     <div className="hirein" style={{ minHeight: 'var(--vh100)', position: 'relative', overflow: 'hidden', padding: '60px 28px', textAlign: 'center' }}>
       <Confetti amount={0.75} />

@@ -15,8 +15,11 @@
     "seed:demo": "node scripts/seedDemoUsers.js"
   },
   "dependencies": {
+    "@neon/config": "^1.14.16",
+    "@neon/env": "^2.1.19",
     "@tesseract.js-data/eng": "^1.0.0",
     "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.11.0",
     "cors": "^2.8.6",
     "crypto-js": "^4.2.0",
     "dotenv": "^17.4.1",

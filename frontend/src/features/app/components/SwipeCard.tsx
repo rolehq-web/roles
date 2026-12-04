@@ -47,8 +47,8 @@ export const SwipeCard = forwardRef<HTMLDivElement, { x: Profile; id?: string; h
         <Tags tags={x.tags} />
         <StrengthsGrowth x={x} />
         {!hideProfileLink && (
-          <button className="link mt16" onClick={() => openProfile(x.id)}>
-            View full profile
+          <button className="link mt16" onClick={() => (x.live?.kind === 'job' ? openModal('jd', x.id) : openProfile(x.id))}>
+            {x.live?.kind === 'job' ? 'View job details' : 'View full profile'}
           </button>
         )}
       </div>
