@@ -8,7 +8,8 @@ const { ONBOARDING_STEP, JOB_LIST_CACHE_SECONDS, JOB_LIST_CACHE_MAX_ENTRIES } = 
 
 // The job fields anyone may see (never the recruiter's name, email or mobile number)
 const JOB_COLUMNS = `j.id, j.title, j.company_name, j.location, j.job_type, j.work_mode, j.salary_min, j.salary_max,
-                     j.experience_min, j.experience_max, j.description, j.created_at AS posted_at`;
+                     j.experience_min, j.experience_max, j.description, j.company_industry, j.team_size, j.skills,
+                     j.strengths, j.growth_areas, j.created_at AS posted_at`;
 
 // Listed jobs only: open, not deleted, and posted by a recruiter who isn't blocked or deleted
 const LISTED_JOBS = `FROM jobs j
@@ -222,7 +223,8 @@ const jobModule = {
         try {
             const result = await db.query(
                 `SELECT j.id, j.title, j.company_name, j.location, j.job_type, j.work_mode, j.salary_min, j.salary_max,
-                        j.experience_min, j.experience_max, j.description, j.created_at AS posted_at,
+                        j.experience_min, j.experience_max, j.description, j.company_industry, j.team_size, j.skills,
+                        j.strengths, j.growth_areas, j.created_at AS posted_at,
                         (SELECT COUNT(*) FROM match_requests r WHERE r.job_id = j.id AND r.from_role = 'candidate'
                             AND r.status = 'pending' AND r.expires_at > NOW()) AS pending_requests
                  FROM jobs j WHERE j.employer_id = $1 AND j.is_active = 1 AND j.is_deleted = 0
@@ -240,7 +242,14 @@ const jobModule = {
     async createJob(request, res) {
         const userId = request.loginUser.id;
         const { title, company_name, location, job_type, work_mode, salary_min, salary_max, experience_min, experience_max,
-            description } = request.body;
+            description, company_industry, team_size, strengths, growth_areas } = request.body;
+        // Skill tags once each (any case)
+        const skills = [];
+        for (const skill of request.body.skills || []) {
+            if (!skills.some((s) => s.toLowerCase() === skill.toLowerCase())) {
+                skills.push(skill);
+            }
+        }
         const client = await db.connect();
         try {
             await client.query("BEGIN");
@@ -270,12 +279,14 @@ const jobModule = {
 
             const result = await client.query(
                 `INSERT INTO jobs (employer_id, title, company_name, location, job_type, work_mode, salary_min, salary_max,
-                     experience_min, experience_max, description)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                     experience_min, experience_max, description, company_industry, team_size, skills, strengths, growth_areas)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
                  RETURNING id, title, company_name, location, job_type, work_mode, salary_min, salary_max,
-                           experience_min, experience_max, description, created_at AS posted_at`,
+                           experience_min, experience_max, description, company_industry, team_size, skills,
+                           strengths, growth_areas, created_at AS posted_at`,
                 [userId, title, company_name, location, job_type, work_mode, salary_min ?? null, salary_max ?? null,
-                    experience_min ?? null, experience_max ?? null, description],
+                    experience_min ?? null, experience_max ?? null, description, company_industry || null, team_size ?? null,
+                    JSON.stringify(skills), strengths || null, growth_areas || null],
             );
             await client.query("COMMIT");
             clearJobListCache(); // the new job shows up in the guest list at once

@@ -177,7 +177,7 @@ export function FitModal({ arg }: ModalProps) {
       </h2>
       {(() => {
         // Backend cards carry the real checks; anything else falls back to the sample split
-        const parts = x.live?.card.fit.parts.map((p) => [p.label, p.max, p.got] as const) || FIT_FACTORS.map(([label, max]) => [label, max, Math.round((max * x.fit) / 100)] as const);
+        const parts = x.live?.card.fit?.parts.map((p) => [p.label, p.max, p.got] as const) || FIT_FACTORS.map(([label, max]) => [label, max, Math.round((max * x.fit) / 100)] as const);
         const full = parts.filter(([, max, got]) => got >= max).length;
         return (
           <>

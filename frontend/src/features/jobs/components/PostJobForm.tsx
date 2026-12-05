@@ -13,6 +13,18 @@ import { jobTypeOf, salaryRange, workModeOf } from '../lib/job-utils';
 import { useJobs } from '../store';
 import { lsGet, lsSet } from '@/lib/storage';
 
+const MAX_SKILLS = 10;
+const MAX_SKILL = 32;
+/** "Branding, Figma, branding" → ["Branding", "Figma"] (once each, cut to the backend's limits) */
+function skillsOf(text: string): string[] {
+  const out: string[] = [];
+  for (const s of text.split(',')) {
+    const skill = s.trim().slice(0, MAX_SKILL);
+    if (skill && !out.some((x) => x.toLowerCase() === skill.toLowerCase()) && out.length < MAX_SKILLS) out.push(skill);
+  }
+  return out;
+}
+
 /** Recruiter's "Post a job" form. New jobs go to the backend; edits stay local until an update API exists. */
 export function PostJobForm() {
   const router = useRouter();
@@ -30,6 +42,12 @@ export function PostJobForm() {
     emin: '',
     emax: '',
     co: lsGet<string>('role_company', ''),
+    // the Discover card: company line (kept for the next job), skill tags, the good / hard parts
+    ind: lsGet<string>('role_company_industry', ''),
+    size: lsGet<string>('role_company_size', ''),
+    sk: '',
+    good: '',
+    hard: '',
   });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -75,6 +93,11 @@ export function PostJobForm() {
       experience_min: emin,
       experience_max: emax,
       description: desc,
+      company_industry: f.ind.trim() || null,
+      team_size: f.size ? Number(f.size) : null,
+      skills: skillsOf(f.sk),
+      strengths: f.good.trim() || null,
+      growth_areas: f.hard.trim() || null,
     };
     const sal = salaryRange(p.replace(/lpa/i, 'LPA'));
     if (sal) {
@@ -92,6 +115,8 @@ export function PostJobForm() {
       return setErr(errMsg(j));
     }
     lsSet('role_company', co);
+    lsSet('role_company_industry', f.ind.trim());
+    lsSet('role_company_size', f.size);
     useApp.getState().saveRole(row);
     toast('Job posted.', 'Job seekers can see it now in Jobs and on your profile.');
     void useJobs.getState().loadFacets(true);
@@ -103,6 +128,14 @@ export function PostJobForm() {
       <div className="panel">
         <Field label="Job title *" placeholder="e.g. Frontend Developer" style={{ marginBottom: 14 }} value={f.t} onChange={set('t')} />
         <Field label="Company name *" placeholder="e.g. Studio Meraki" style={{ marginBottom: 14 }} value={f.co} onChange={set('co')} maxLength={128} />
+        <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
+          <div className="grow">
+            <Field label="What the company does" placeholder="e.g. Brand and digital agency" style={{ marginBottom: 14 }} value={f.ind} onChange={set('ind')} maxLength={64} />
+          </div>
+          <div className="grow">
+            <Field label="Team size (people)" inputMode="numeric" placeholder="e.g. 24" style={{ marginBottom: 14 }} value={f.size} onChange={(e) => setF((v) => ({ ...v, size: e.target.value.replace(/\D/g, '').slice(0, 7) }))} />
+          </div>
+        </div>
         <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
           <div className="grow">
             <Field label="Type *" placeholder="Full-time / Internship / Contract" style={{ marginBottom: 14 }} value={f.y} onChange={set('y')} />
@@ -122,6 +155,15 @@ export function PostJobForm() {
         </div>
         <TextAreaField label="What the rôle covers *" placeholder="Describe the work, day to day." style={{ marginBottom: 14 }} value={f.d} onChange={set('d')} />
         <TextAreaField label="What is expected" placeholder="Skills, years of experience, working style." style={{ marginBottom: 14 }} value={f.x} onChange={set('x')} />
+        <Field label="Skills" placeholder="e.g. Branding, Figma, Client work" hint={`Separate with commas, up to ${MAX_SKILLS}. Shown as tags on your card in Discover.`} style={{ marginBottom: 14 }} value={f.sk} onChange={set('sk')} maxLength={400} />
+        <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
+          <div className="grow">
+            <Field label="Strengths of this job" placeholder="e.g. Small team, direct client contact" style={{ marginBottom: 14 }} value={f.good} onChange={set('good')} maxLength={256} />
+          </div>
+          <div className="grow">
+            <Field label="Growth (what could be hard)" placeholder="e.g. Fast pace, light process" style={{ marginBottom: 14 }} value={f.hard} onChange={set('hard')} maxLength={256} />
+          </div>
+        </div>
         {err && (
           <div className="warn" role="alert" style={{ marginBottom: 12 }}>
             {err}

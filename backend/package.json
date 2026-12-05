@@ -12,7 +12,8 @@
     "dev": "nodemon server.js",
     "verification:review": "node scripts/reviewVerification.js",
     "mail:test": "node scripts/mailTest.js",
-    "seed:demo": "node scripts/seedDemoUsers.js"
+    "seed:demo": "node scripts/seedDemoUsers.js",
+    "seed:companies": "node scripts/seedDemoCompanies.js"
   },
   "dependencies": {
     "@neon/config": "^1.14.16",

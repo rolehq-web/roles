@@ -168,6 +168,7 @@ export function ReportLine({ date, id }: { date?: string; id?: string }) {
 }
 
 export function FitBadge({ x }: { x: Profile }) {
+  if (x.browse) return null;
   return (
     <button className="badge clay" style={{ cursor: 'pointer' }} onClick={() => openModal('fit', x.id)}>
       {x.fit}% match <Icon name="chev" size={12} />

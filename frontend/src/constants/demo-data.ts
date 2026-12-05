@@ -7,6 +7,8 @@ export interface Profile {
   name: string;
   sub: string;
   fit: number;
+  /** A recruiter with no open job is browsing this card: no match % and no request until they post a job. */
+  browse?: boolean;
   color: string;
   desc: string;
   stats: Array<[string, string]>;

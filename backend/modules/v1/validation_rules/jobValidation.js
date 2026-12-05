@@ -4,6 +4,7 @@ import { pagination, dateRange } from "./commonValidation.js";
 
 // Highest salary that can be entered (₹ per year)
 const MAX_SALARY = 1000000000;
+const CARD = constant.JOB_CARD_LIMITS;
 
 // Guest job listing (query string). All filters are optional and combine with AND:
 // search (title / company / location contains), location (contains), company (exact name), job_type,
@@ -47,6 +48,12 @@ const createJobSchema = Joi.object({
     then: years.min(Joi.ref("experience_min")).allow(null),
   }),
   description: Joi.string().trim().min(10).max(4096).required(),
+  // The Discover card (optional): "Brand and digital agency", 24 (people), skill tags, the good / hard parts
+  company_industry: Joi.string().trim().max(CARD.INDUSTRY).allow(null, ""),
+  team_size: Joi.number().integer().min(1).max(CARD.TEAM_SIZE).allow(null),
+  skills: Joi.array().max(CARD.SKILLS).items(Joi.string().trim().min(1).max(CARD.SKILL)).default([]),
+  strengths: Joi.string().trim().max(CARD.STRENGTHS).allow(null, ""),
+  growth_areas: Joi.string().trim().max(CARD.STRENGTHS).allow(null, ""),
 });
 
 export default {

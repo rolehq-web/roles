@@ -7,7 +7,7 @@ import common from "../../../config/common.js";
 import constant from "../../../config/constant.js";
 import cloudinary from "../../../config/cloudinary.js";
 import middleware from "../../../middleware/middleware.js";
-import { sendDefaultResume } from "./resumeModule.js";
+import { sendDefaultResume, importVerificationResumes } from "./resumeModule.js";
 
 const { ROLES, CHAT, RESUME_STORAGE } = constant;
 
@@ -204,6 +204,17 @@ const chatModule = {
         try {
             if (resume && request.loginUser.role !== ROLES.CANDIDATE) {
                 return middleware.sendError(res, "rest_chat_resume_candidates");
+            }
+            // Only a resume that exists can be shared (the recruiter opens the current default one)
+            if (resume) {
+                await importVerificationResumes(userId);
+                const own = await db.query(
+                    "SELECT 1 FROM candidate_resumes WHERE user_id = $1 AND is_default = 1 AND is_deleted = 0",
+                    [userId],
+                );
+                if (own.rowCount === 0) {
+                    return middleware.sendError(res, "rest_chat_no_resume");
+                }
             }
             const fields = resume ? { kind: "resume" } : { kind: "text", body: text };
             const result = await saveMessage(userId, idFrom(request.params.id), fields);

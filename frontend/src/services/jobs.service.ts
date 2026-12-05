@@ -32,6 +32,11 @@ export interface CreateJobBody {
   experience_min?: number | null;
   experience_max?: number | null;
   description: string;
+  company_industry?: string | null;
+  team_size?: number | null;
+  skills?: string[];
+  strengths?: string | null;
+  growth_areas?: string | null;
 }
 
 type StepData = { is_steps?: 0 | 1; next_step?: NextStep; current_step?: string | null };

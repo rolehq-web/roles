@@ -137,6 +137,7 @@ const en = {
 	rest_chat_closed: "This chat is closed",
 	rest_chat_sent: "Sent",
 	rest_chat_resume_candidates: "Only job seekers can share a resume",
+	rest_chat_no_resume: "Upload a resume first (Account → Resumes), then share it",
 
 	// Reports
 	rest_report_saved: "Thanks. Our team reviews every report",

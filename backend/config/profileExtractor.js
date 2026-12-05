@@ -15,7 +15,7 @@ import { createWorker } from "tesseract.js";
 import common from "./common.js";
 import constant from "./constant.js";
 
-const { PROFILE_LIMITS, DOCUMENT_DIR } = constant;
+const { PROFILE_LIMITS, PROFILE_WORK_TYPES, DOCUMENT_DIR } = constant;
 const require = createRequire(import.meta.url);
 const ENG_DATA = require("@tesseract.js-data/eng");
 
@@ -451,6 +451,9 @@ export const cleanProfile = (raw) => {
             start: cleanMonth(e.start),
             end: e.is_current ? null : cleanMonth(e.end),
             is_current: Boolean(e.is_current),
+            employment_type: PROFILE_WORK_TYPES.includes(e.employment_type) ? e.employment_type : null,
+            location: cleanText(e.location, PROFILE_LIMITS.CITY),
+            description: cleanText(e.description, PROFILE_LIMITS.ENTRY_TEXT),
             proof_file_id: cleanFileId(e.proof_file_id),
         }))
         .filter((e) => e.title || e.company)
@@ -466,6 +469,7 @@ export const cleanProfile = (raw) => {
                 institution: cleanText(e.institution, PROFILE_LIMITS.TEXT),
                 start_year: startYear !== null && (year === null || startYear <= year) ? startYear : null,
                 year,
+                grade: cleanText(e.grade, PROFILE_LIMITS.GRADE),
                 proof_file_id: cleanFileId(e.proof_file_id),
             };
         })
@@ -477,6 +481,7 @@ export const cleanProfile = (raw) => {
             name: cleanText(c.name, PROFILE_LIMITS.TEXT),
             issuer: cleanText(c.issuer, PROFILE_LIMITS.TEXT),
             year: cleanYear(c.year),
+            link: cleanLink(c.link),
             proof_file_id: cleanFileId(c.proof_file_id),
         }))
         .filter((c) => c.name)

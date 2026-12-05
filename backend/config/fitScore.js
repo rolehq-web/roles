@@ -26,10 +26,10 @@ const TYPE_FITS = {
 const HALF = 0.5;
 
 // profile: { headline, city, skills: [], experience: [{ title }], experience_months }
-// candidateType: users.candidate_type. job: { title, description, location, job_type, work_mode, experience_min, experience_max }
+// candidateType: users.candidate_type. job: { title, description, skills: [], location, job_type, work_mode, experience_min, experience_max }
 // → { score, parts: [{ key, label, got, max }] }
 export const fitScore = (profile, candidateType, job) => {
-    const jobText = `${job.title || ""}\n${job.description || ""}`.toLowerCase();
+    const jobText = `${job.title || ""}\n${job.description || ""}\n${(job.skills || []).join(", ")}`.toLowerCase();
 
     // 1. Skills on the card that the job asks for
     const skills = (profile.skills || []).slice(0, 15);

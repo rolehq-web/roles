@@ -91,8 +91,36 @@ export function expText(j: Pick<ApiJob, 'experience_min' | 'experience_max' | 'j
   return (a ?? 0) === b ? b + (b === 1 ? ' yr' : ' yrs') : (a ?? 0) + '–' + b + ' yrs';
 }
 
+/**
+ * A job description split for the details pop-ups. Recruiters' jobs keep "What is expected:" after the description
+ * (Post a job); imported jobs end with "Experience: / Salary: / Skills: / Source:" lines.
+ */
+export function splitDescription(text: string | null | undefined): { covers: string; expected: string } {
+  let covers = (text || '').replace(/\r/g, '');
+  let expected = '';
+  const at = covers.search(/\n\s*What is expected:\s*\n/i);
+  if (at >= 0) {
+    expected = covers.slice(at).replace(/^\s*What is expected:\s*/i, '');
+    covers = covers.slice(0, at);
+  }
+  const facts: string[] = [];
+  covers = covers
+    .split('\n')
+    .filter((line) => {
+      const m = line.match(/^(Experience|Skills|Salary|Source):\s*(.*)$/i);
+      if (!m) return true;
+      if (/experience|skills/i.test(m[1]) && m[2].trim()) facts.push('• ' + m[1] + ': ' + m[2].trim());
+      return false;
+    })
+    .join('\n')
+    .trim();
+  return { covers, expected: [expected.trim(), ...facts].filter(Boolean).join('\n') };
+}
+
 export function toJob(j: ApiJob, i: number): Job {
   const co = j.company_name || 'Company';
+  // "What is expected:" (Post a job) and the Experience / Skills lines of imported jobs go to their own section
+  const { covers, expected } = splitDescription(j.description);
   const intern = j.job_type === 'internship';
   const cats = intern ? [] : ['white'];
   const pay = payText(j);
@@ -111,12 +139,12 @@ export function toJob(j: ApiJob, i: number): Job {
     msme: false,
     loc: (j.location || 'India').split(/[,(]/)[0].trim(),
     mode: WORK_MODE[j.work_mode] || 'Onsite',
-    skills: [],
+    skills: j.skills || [],
     pay,
     exp,
     cats,
-    desc: j.description || '',
-    req: 'Not specified.',
+    desc: covers,
+    req: expected || 'Not specified.',
     isNew: !!j.posted_at && Date.now() - new Date(j.posted_at).getTime() < 3 * 864e5,
     postedAt: j.posted_at,
     sal: salaryRange(pay),

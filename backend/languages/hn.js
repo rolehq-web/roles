@@ -137,6 +137,7 @@ const hi = {
 	rest_chat_closed: "यह चैट बंद है",
 	rest_chat_sent: "भेज दिया",
 	rest_chat_resume_candidates: "केवल जॉब सीकर रिज़्यूमे भेज सकते हैं",
+	rest_chat_no_resume: "पहले रिज़्यूमे अपलोड करें (Account → Resumes), फिर उसे भेजें",
 
 	// Reports
 	rest_report_saved: "धन्यवाद। हमारी टीम हर रिपोर्ट की जाँच करती है",

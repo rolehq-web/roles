@@ -177,6 +177,8 @@ export default {
     // ---------- Jobs ----------
     JOB_TYPES: ["full_time", "part_time", "freelance", "internship"],
     WORK_MODES: ["onsite", "remote", "hybrid"],
+    // The Discover card of a job (Post a job, all optional): company line, skill tags, good / hard parts
+    JOB_CARD_LIMITS: { INDUSTRY: 64, TEAM_SIZE: 1000000, SKILLS: 10, SKILL: 32, STRENGTHS: 256 },
     // job_applications.status (only "applied" is used for now; the recruiter will move it later)
     APPLICATION_STATUS: { APPLIED: "applied", SHORTLISTED: "shortlisted", REJECTED: "rejected", HIRED: "hired" },
 
@@ -201,7 +203,11 @@ export default {
         NAME: 128, HEADLINE: 128, CITY: 64, TEXT: 128, STRENGTHS: 256, ABOUT: 1024, DISABILITY: 256,
         EXPERIENCE: 20, EDUCATION: 10, SKILLS: 30, SKILL: 64,
         CERTIFICATIONS: 20, PROJECTS: 12, PROJECT_TEXT: 256, LINK: 512,
+        ENTRY_TEXT: 512,            // "What you did" on a job
+        GRADE: 32,                  // "8.2 CGPA", "78%"
     },
+    // Kind of job on a profile card's work experience ("Type" on Write your card)
+    PROFILE_WORK_TYPES: ["full_time", "part_time", "freelance", "internship", "self_employed"],
 
     // ---------- Resumes (job seekers, Account → Resumes) ----------
     // The resume files from verification (IMPORT_STEPS) are copied in (encrypted, on this server) the first time the

@@ -219,6 +219,12 @@ CREATE TABLE jobs (
     experience_min SMALLINT CHECK (experience_min BETWEEN 0 AND 50), -- years asked for, optional (NULL = not stated)
     experience_max SMALLINT CHECK (experience_max BETWEEN 0 AND 50),
     description   VARCHAR(4096) NOT NULL,
+    -- The Discover card (optional, migration 013): company line, skill tags, the good / hard parts of the job
+    company_industry VARCHAR(64),                                   -- "Brand and digital agency"
+    team_size     INT CHECK (team_size BETWEEN 1 AND 1000000),     -- "24 people"
+    skills        JSONB NOT NULL DEFAULT '[]',                     -- ["Branding", "Figma"]
+    strengths     VARCHAR(256),
+    growth_areas  VARCHAR(256),
     is_active     SMALLINT NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
     is_deleted    SMALLINT NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),

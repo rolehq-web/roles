@@ -137,6 +137,7 @@ const gu = {
 	rest_chat_closed: "આ ચેટ બંધ છે",
 	rest_chat_sent: "મોકલ્યું",
 	rest_chat_resume_candidates: "ફક્ત જોબ સીકર રિઝ્યુમે મોકલી શકે છે",
+	rest_chat_no_resume: "પહેલા રિઝ્યુમે અપલોડ કરો (Account → Resumes), પછી મોકલો",
 
 	// Reports
 	rest_report_saved: "આભાર. અમારી ટીમ દરેક રિપોર્ટ તપાસે છે",

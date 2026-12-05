@@ -24,6 +24,9 @@ const saveProfileSchema = Joi.object({
     start: month,
     end: month,
     is_current: Joi.boolean().default(false),
+    employment_type: Joi.string().valid(...constant.PROFILE_WORK_TYPES).allow(null, ""),
+    location: Joi.string().trim().max(PROFILE_LIMITS.CITY).allow(null, ""),
+    description: Joi.string().trim().max(PROFILE_LIMITS.ENTRY_TEXT).allow(null, ""),
     proof_file_id: fileId,
   })).default([]),
   education: Joi.array().max(PROFILE_LIMITS.EDUCATION).items(Joi.object({
@@ -32,6 +35,7 @@ const saveProfileSchema = Joi.object({
     institution: shortText,
     start_year: year,
     year,
+    grade: Joi.string().trim().max(PROFILE_LIMITS.GRADE).allow(null, ""),
     proof_file_id: fileId,
   })).default([]),
   skills: Joi.array().max(PROFILE_LIMITS.SKILLS).items(Joi.string().trim().max(PROFILE_LIMITS.SKILL)).default([]),
@@ -40,6 +44,7 @@ const saveProfileSchema = Joi.object({
     name: shortText,
     issuer: shortText,
     year,
+    link: Joi.string().trim().max(PROFILE_LIMITS.LINK).allow(null, ""), // only http(s) links are kept (cleanProfile)
     proof_file_id: fileId,
   })).default([]),
   projects: Joi.array().max(PROFILE_LIMITS.PROJECTS).items(Joi.object({

@@ -127,6 +127,12 @@ export interface ApiJob {
   experience_min: number | null;
   experience_max: number | null;
   description: string | null;
+  /** The Discover card (optional): "Brand and digital agency", 24 people, skill tags, the good / hard parts. */
+  company_industry?: string | null;
+  team_size?: number | null;
+  skills?: string[];
+  strengths?: string | null;
+  growth_areas?: string | null;
   posted_at: string | null;
 }
 
@@ -143,6 +149,10 @@ export interface ProfileExperience extends EntryBadge {
   start: string | null;
   end: string | null;
   is_current: boolean;
+  employment_type?: 'full_time' | 'part_time' | 'freelance' | 'internship' | 'self_employed' | null;
+  location?: string | null;
+  /** "What you did" */
+  description?: string | null;
 }
 
 export interface ProfileEducation extends EntryBadge {
@@ -152,12 +162,16 @@ export interface ProfileEducation extends EntryBadge {
   start_year: number | null;
   /** The year it was completed (or is expected). */
   year: number | null;
+  /** "8.2 CGPA" (optional) */
+  grade?: string | null;
 }
 
 export interface ProfileCertification extends EntryBadge {
   name: string | null;
   issuer: string | null;
   year: number | null;
+  /** Credential link, http(s) only (optional). */
+  link?: string | null;
 }
 
 export interface ProfileProject {
@@ -301,8 +315,9 @@ export interface MatchCandidateCard {
   card_id: string;
   kind: 'candidate';
   candidate_id: number;
-  job: { id: number; title: string; company_name: string };
-  fit: Fit;
+  /** null (with fit null) = a recruiter with no open job is browsing: no job to match against or request for. */
+  job: { id: number; title: string; company_name: string } | null;
+  fit: Fit | null;
   person: {
     headline: string | null;
     city: string | null;

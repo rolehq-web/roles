@@ -6,7 +6,7 @@ import { ROUTES } from '@/constants/routes';
 import { Icon, CoinIcon } from '@/components/ui/Icon';
 import { useSession } from '@/store/session-store';
 import { openModal, toast, useUi } from '@/store/ui-store';
-import { useApp, sendOk, findProfile, setHiringFor, creditsResetText } from '@/store/app-store';
+import { useApp, sendOk, findProfile, setHiringFor, creditsResetText, toastPostJobFirst } from '@/store/app-store';
 import { useMatchingSync } from '@/features/matching/hooks';
 import { useDeck } from '@/features/app/hooks';
 import { SwipeCard } from '@/features/app/components/SwipeCard';
@@ -91,6 +91,8 @@ export function Discover() {
   const decide = useCallback(
     (dir: 'left' | 'right', confirmed?: boolean) => {
       if (busy.current || !x || !card.current) return;
+      // A recruiter without an open job browses: a request needs one of their jobs
+      if (dir === 'right' && x.browse) return toastPostJobFirst();
       const lim = founderLimits(useSession.getState().status);
       if (lim && lim.swipes != null) {
         if (swipesToday() >= lim.swipes) {
@@ -176,6 +178,11 @@ export function Discover() {
         </div>
       </div>
       {!cand && <HiringFor />}
+      {!cand && loaded && !hasJobs && x && (
+        <Link className="flban" href={ROUTES.postJob}>
+          <Icon name="plus" size={14} /> You are browsing job seekers. Post a job to send them requests →
+        </Link>
+      )}
       {cand && loaded && !canRequest && (
         <Link className="flban" href={ROUTES.edit}>
           <Icon name="edit" size={14} /> Publish your profile card to send requests. Browsing is free →

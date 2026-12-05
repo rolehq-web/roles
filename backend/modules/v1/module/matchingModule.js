@@ -15,7 +15,8 @@ const { PENDING, ACCEPTED, DECLINED, EXPIRED } = REQUEST_STATUS;
 // ---------- SQL pieces ----------
 
 const JOB_COLUMNS = `j.id, j.title, j.company_name, j.location, j.job_type, j.work_mode, j.salary_min, j.salary_max,
-    j.experience_min, j.experience_max, j.description, j.created_at AS posted_at, j.employer_id,
+    j.experience_min, j.experience_max, j.description, j.company_industry, j.team_size, j.skills, j.strengths,
+    j.growth_areas, j.created_at AS posted_at, j.employer_id,
     e.verification_status AS recruiter_verification`;
 
 // Jobs a request can go to: open, posted by an active recruiter (not the imported-jobs account, verification not
@@ -52,6 +53,11 @@ const jobView = (job) => ({
     experience_min: job.experience_min,
     experience_max: job.experience_max,
     description: job.description,
+    company_industry: job.company_industry,
+    team_size: job.team_size,
+    skills: job.skills || [],
+    strengths: job.strengths,
+    growth_areas: job.growth_areas,
     posted_at: job.posted_at,
 });
 
@@ -83,14 +89,15 @@ const jobCard = (job, profileRow, candidateType, recruiter = null) => ({
 
 // A job seeker card (what a recruiter sees) for one of the recruiter's jobs. reveal = after a match:
 // name, contact, personal details and project links; before it the card only
+// job = null: a recruiter without an open job browsing (no job to match against, so no fit and no requests)
 const candidateCard = (row, job, reveal = false) => {
     const verified = row.verification_status === VERIFICATION_STATUS.VERIFIED;
     return {
-        card_id: `c${row.user_id}-j${job.id}`,
+        card_id: job ? `c${row.user_id}-j${job.id}` : `c${row.user_id}-browse`,
         kind: "candidate",
         candidate_id: row.user_id,
-        job: { id: job.id, title: job.title, company_name: job.company_name },
-        fit: fitScore(fitInput(row), row.candidate_type, job),
+        job: job ? { id: job.id, title: job.title, company_name: job.company_name } : null,
+        fit: job ? fitScore(fitInput(row), row.candidate_type, job) : null,
         person: {
             headline: row.headline,
             city: row.city,
@@ -298,8 +305,18 @@ const matchingModule = {
             const jobs = await loadOwnJobs(userId);
             const wanted = idFrom(request.body.job_id);
             const job = jobs.find((j) => Number(j.id) === wanted) || jobs[0];
+            // No open job yet: browse the published cards (newest first). Requests need a job, so can_request = false
             if (!job) {
-                return middleware.sendSuccess(res, "rest_keywords_success", { job_id: null, cards: [] });
+                const browse = await db.query(
+                    `SELECT ${PROFILE_COLUMNS} ${VISIBLE_CANDIDATES} ORDER BY p.published_at DESC NULLS LAST LIMIT $1`,
+                    [MATCHING.DECK_SIZE],
+                );
+                return middleware.sendSuccess(res, "rest_keywords_success", {
+                    job_id: null,
+                    cards: browse.rows.map((row) => candidateCard(row, null)),
+                    can_request: false,
+                    browse: true,
+                });
             }
             const result = await db.query(
                 `SELECT ${PROFILE_COLUMNS} ${VISIBLE_CANDIDATES}

@@ -414,6 +414,16 @@ export const useApp = create<AppState & AppActions>()(
       const r = role();
       const x = findProfile(get(), id);
       if (!x) return;
+      // Browsing without a job: × just skips the card (nothing to pass on), ✓ asks for a job first
+      if (x.browse) {
+        if (dir === 'right') return toastPostJobFirst();
+        set((d) => {
+          d.live.deck[r] = d.live.deck[r].filter((cid) => cid !== x.id);
+          const n = d.live.deck[r].length;
+          d.idx[r] = n ? d.idx[r] % n : 0;
+        });
+        return;
+      }
       if (x.live) {
         void liveSwipe(x, dir);
         return;
@@ -912,6 +922,7 @@ export function openProfile(id: string, peer = false) {
 
 /** "Send a request": warns once per role before the first one. */
 export function askSend(id: string) {
+  if (findProfile(useApp.getState(), id)?.browse) return toastPostJobFirst();
   if (sendOk(role())) useApp.getState().sendRequest(id);
   else openModal('sendwarn', id);
 }
@@ -919,6 +930,11 @@ export function askSend(id: string) {
 export { FILTERS };
 
 /* ---------- Discover / Requests / Matches from the backend ---------- */
+
+/** Recruiters browsing without an open job: a request is always for one of their jobs. */
+export function toastPostJobFirst() {
+  toast('Post a job first.', 'Every request is for one of your jobs. Post a job, then send requests from Discover.');
+}
 
 function toastPublishFirst() {
   toast('Publish your profile card first.', 'Recruiters read your card before they answer. Open Edit profile and press Save.');
@@ -939,7 +955,7 @@ const agoText = (iso: string) => {
 /** The line under a received request. */
 function requestLine(card: MatchCard): string {
   if (card.kind === 'job') return 'Wants to talk to you about the ' + card.job.title + ' rôle at ' + card.job.company_name + '.';
-  return 'Sent a request for your ' + card.job.title + ' rôle.';
+  return 'Sent a request for your ' + (card.job?.title || '') + ' rôle.';
 }
 
 function sentLine(q: MatchRequest): Pick<SentRequest, 'st' | 'status'> {
@@ -1006,7 +1022,7 @@ export function syncMatching(): Promise<void> {
         id: q.card.card_id,
         d: requestLine(q.card),
         exp: q.days_left,
-        job: q.card.kind === 'candidate' ? roleIds.indexOf(q.card.job.id) : undefined,
+        job: q.card.kind === 'candidate' && q.card.job ? roleIds.indexOf(q.card.job.id) : undefined,
       }));
       d.sent[r] = sent.map((q) => ({ id: q.card.card_id, ...sentLine(q) }));
       d.matched[r] = (matches.data?.matches || []).map((m) => m.card.card_id);

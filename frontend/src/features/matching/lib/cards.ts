@@ -2,7 +2,7 @@
    screens draw. The card itself stays in `live.card` for the pages that show more (job description, experience…). */
 import type { LiveCard, Profile } from '@/constants/demo-data';
 import type { MatchCard } from '@/types/api';
-import { colorFor, expText, JOB_TYPE, payText } from '@/features/jobs/lib/job-utils';
+import { colorFor, expText, JOB_TYPE, payText, splitDescription } from '@/features/jobs/lib/job-utils';
 import { initials } from '@/lib/utils';
 
 const WORK_MODE: Record<string, string> = { onsite: 'On-site', remote: 'Remote', hybrid: 'Hybrid' };
@@ -13,31 +13,8 @@ const short = (text: string | null | undefined, n: number) => {
   return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
 };
 
-/**
- * A job description split for the details pop-up. Recruiters' jobs keep "What is expected:" after the description
- * (Post a job); imported jobs end with "Experience: / Salary: / Skills: / Source:" lines.
- */
-export function splitDescription(text: string | null | undefined): { covers: string; expected: string } {
-  let covers = (text || '').replace(/\r/g, '');
-  let expected = '';
-  const at = covers.search(/\n\s*What is expected:\s*\n/i);
-  if (at >= 0) {
-    expected = covers.slice(at).replace(/^\s*What is expected:\s*/i, '');
-    covers = covers.slice(0, at);
-  }
-  const facts: string[] = [];
-  covers = covers
-    .split('\n')
-    .filter((line) => {
-      const m = line.match(/^(Experience|Skills|Salary|Source):\s*(.*)$/i);
-      if (!m) return true;
-      if (/experience|skills/i.test(m[1]) && m[2].trim()) facts.push('• ' + m[1] + ': ' + m[2].trim());
-      return false;
-    })
-    .join('\n')
-    .trim();
-  return { covers, expected: [expected.trim(), ...facts].filter(Boolean).join('\n') };
-}
+// The job pop-ups (Discover and Jobs) split descriptions the same way
+export { splitDescription };
 
 /** "4 yrs", "8 months", "Fresher" from months of experience. */
 export function yearsText(months: number | null | undefined): string {
@@ -51,23 +28,26 @@ export function cardToProfile(card: MatchCard, extra: Partial<LiveCard> = {}): P
   if (card.kind === 'job') {
     const j = card.job;
     const city = (j.location || 'India').split(/[,(]/)[0].trim();
+    // "Brand and digital agency · 24 people" when the recruiter wrote it, else the job and its city
+    const company = [j.company_industry, j.team_size ? j.team_size + (j.team_size === 1 ? ' person' : ' people') : null].filter(Boolean).join(' · ');
     return {
       id: card.card_id,
       ini: initials(j.company_name || 'Co'),
       name: j.company_name,
-      sub: j.title + ' · ' + city,
-      fit: card.fit.score,
+      sub: company || j.title + ' · ' + city,
+      fit: card.fit?.score ?? 0,
       color: colorFor(j.company_name),
-      desc: short(j.description, 280),
+      desc: short(splitDescription(j.description).covers, 280),
       stats: [
         ['Pay', payText(j as never)],
         ['Location', city.toLowerCase() === (WORK_MODE[j.work_mode] || '').toLowerCase() ? city : city + ' · ' + (WORK_MODE[j.work_mode] || 'On-site')],
         ['Contract', JOB_TYPE[j.job_type] || 'Full-time'],
-        ['Experience', expText(j)],
+        // the company line takes the job title's place under the name, so the title shows here
+        company ? ['Hiring for', j.title] : ['Experience', expText(j)],
       ],
-      tags: [],
-      strengths: '',
-      growth: '',
+      tags: j.skills || [],
+      strengths: j.strengths || '',
+      growth: j.growth_areas || '',
       ref: '',
       role: j.title,
       live: { kind: 'job', jobId: j.id, card, ...extra },
@@ -83,23 +63,24 @@ export function cardToProfile(card: MatchCard, extra: Partial<LiveCard> = {}): P
     ini: initials(p.full_name || label) || 'JS',
     name: p.full_name || label,
     sub: [p.full_name ? label : null, exp + ' experience', p.city].filter(Boolean).join(' · '),
-    fit: card.fit.score,
+    fit: card.fit?.score ?? 0,
+    browse: !card.job,
     color: colorFor('candidate-' + card.candidate_id),
     desc: p.about || (latest ? [latest.title, latest.company].filter(Boolean).join(' at ') : 'This job seeker has not written about themselves yet.'),
     stats: [
       ['Experience', exp],
       ['Location', p.city || 'Not shared'],
       ['Looking for', (p.candidate_type && LOOKING_FOR[p.candidate_type]) || 'Any'],
-      ['For your job', card.job.title],
+      card.job ? ['For your job', card.job.title] : ['Requests', 'Post a job first'],
     ],
     tags: p.skills,
     strengths: p.strengths || '',
     growth: p.growth_areas || '',
     ref: '',
-    role: card.job.title,
+    role: card.job?.title || '',
     dob: p.date_of_birth ? new Date(p.date_of_birth).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : undefined,
     gender: p.gender ? { female: 'Female', male: 'Male', non_binary: 'Non-binary', not_said: 'Prefer not to say' }[p.gender] : undefined,
     dis: p.disability || undefined,
-    live: { kind: 'candidate', jobId: card.job.id, candidateId: card.candidate_id, card, ...extra },
+    live: { kind: 'candidate', jobId: card.job?.id ?? 0, candidateId: card.candidate_id, card, ...extra },
   };
 }
