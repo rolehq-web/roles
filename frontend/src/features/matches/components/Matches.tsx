@@ -1,6 +1,8 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Icon } from '@/components/ui/Icon';
+import Link from 'next/link';
+import { Icon, type IconName } from '@/components/ui/Icon';
+import { ROUTES } from '@/constants/routes';
 import { Avatar } from '@/components/ui/Avatar';
 import { Segmented } from '@/components/ui/Segmented';
 import { useRole } from '@/store/session-store';
@@ -11,6 +13,27 @@ import { SwipeCard } from '@/features/app/components/SwipeCard';
 import { DeckTable } from '@/features/discover/components/DeckTable';
 import { replayClass, useCardDrag, useDeckGestures, useFitDeck } from '@/features/discover/hooks/useCardDrag';
 import { useMatchingSync } from '@/features/matching/hooks';
+
+/** An empty tab: centred, says why, and points to where matches come from. */
+function EmptyState({ icon, title, text }: { icon: IconName; title: string; text: string }) {
+  return (
+    <div className="panel mempty">
+      <span className="mempty-ic">
+        <Icon name={icon} size={24} />
+      </span>
+      <div className="h-m">{title}</div>
+      <p className="sub mt8">{text}</p>
+      <div className="row mt20" style={{ gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+        <Link className="btn clay sm" href={ROUTES.discover}>
+          Go to Discover
+        </Link>
+        <Link className="btn line sm" href={ROUTES.requests}>
+          See requests
+        </Link>
+      </div>
+    </div>
+  );
+}
 
 /** Your matches as cards on the table: swipe only browses them. */
 function MatchDeck({ list }: { list: Profile[] }) {
@@ -109,7 +132,7 @@ export function Matches() {
 
   const seg = <Segmented value={tab} onChange={(v) => set((d) => void (d.mTab = v))} options={[{ value: 'cards', label: 'Cards' }, { value: 'table', label: 'Compare' }, { value: 'rej', label: 'Rejected' }]} />;
 
-  if (tab === 'cards')
+  if (tab === 'cards' && list.length)
     return (
       <>
         <div className="mtop">
@@ -117,17 +140,26 @@ export function Matches() {
             {seg}
           </div>
         </div>
-        {list.length ? (
-          <MatchDeck list={list} />
-        ) : (
-          <div className="wrap" style={{ paddingTop: 20 }}>
-            <div className="panel" style={{ textAlign: 'center', padding: 60, maxWidth: 720 }}>
-              <div className="h-m">{loaded ? 'No matches yet' : 'Loading your matches…'}</div>
-              <p className="sub mt8">When a request is accepted on either side, the match shows up here as a card.</p>
-            </div>
-          </div>
-        )}
+        <MatchDeck list={list} />
       </>
+    );
+  // No match yet: the tabs and the message sit in the page column, like Compare and Rejected
+  if (tab === 'cards')
+    return (
+      <div className="wrap">
+        <div className="row" style={{ gap: 16, flexWrap: 'wrap' }}>
+          {seg}
+        </div>
+        <div className="mt24">
+          {loaded ? (
+            <EmptyState icon="pair" title="No matches yet" text="When a request is accepted on either side, the match shows up here as a card." />
+          ) : (
+            <div className="panel mempty">
+              <div className="h-m">Loading your matches…</div>
+            </div>
+          )}
+        </div>
+      </div>
     );
 
   const cand = role === 'candidate';
@@ -161,11 +193,11 @@ export function Matches() {
                     <td>
                       <b>{x.name}</b>
                     </td>
-                    <td>{x.role}</td>
+                    <td>{x.role || '—'}</td>
                     <td>{x.stats[0]?.[1]}</td>
                     <td>{x.stats[1]?.[1]}</td>
                     <td>{x.stats[2]?.[1]}</td>
-                    <td>{x.fit}%</td>
+                    <td>{x.browse ? '—' : x.fit + '%'}</td>
                     <td>
                       <span className={'stp ' + (acc ? 'a' : 'p')}>
                         {acc ? (
@@ -226,10 +258,7 @@ export function Matches() {
             })}
           </div>
         ) : (
-          <div className="panel" style={{ textAlign: 'center', padding: 60, maxWidth: 720 }}>
-            <div className="h-m">No one rejected yet</div>
-            <p className="sub mt8">Anyone you reject on Discover waits here. You can undo it.</p>
-          </div>
+          <EmptyState icon="x" title="No one rejected yet" text="Anyone you reject on Discover waits here. You can undo it." />
         )}
       </div>
     </div>
