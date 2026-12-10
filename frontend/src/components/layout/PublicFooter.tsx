@@ -6,6 +6,7 @@ import { ToastButton } from '@/components/shared/ToastButton';
 import { BrandWord } from '@/features/marketing/components/Brand';
 import { CONTACT } from '@/features/marketing/data';
 import { SubscribeBox } from './SubscribeBox';
+import { FEATURES as SWITCHES } from '@/constants/features';
 
 const COLUMNS: Array<[string, Array<[string, string]>]> = [
   ['Product', [['Browse jobs', ROUTES.jobs], ['How it works', ROUTES.howItWorks], ['Job categories', ROUTES.jobs], ['Blog', ROUTES.blog], ['FAQ', ROUTES.faq]]],
@@ -62,7 +63,7 @@ export function PublicFooter() {
                 </div>
               </div>
             ))}
-            <SubscribeBox />
+            {SWITCHES.newsletter && <SubscribeBox />}
           </div>
 
           <div className="lpftr">

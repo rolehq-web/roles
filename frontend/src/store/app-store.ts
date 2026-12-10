@@ -4,13 +4,15 @@
    Keyed by role where the job seeker and the recruiter each have their own copy. */
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
-import { ROLES_SEED, SALARY, FILTERS, type Profile, type ReceivedRequest, type SentRequest, type RoleRow } from '@/constants/demo-data';
+import { SALARY, type Profile, type ReceivedRequest, type SentRequest, type RoleRow } from '@/constants/demo-data';
 import type { MatchCard, MatchRequest, MyJob, Role } from '@/types/api';
 import { matchingService } from '@/services/matching.service';
+import { jobsService } from '@/services/jobs.service';
 import { chatService } from '@/services/chat.service';
 import { errMsg } from '@/services/api-client';
 import { cardToProfile } from '@/features/matching/lib/cards';
 import { expText, JOB_TYPE, payText } from '@/features/jobs/lib/job-utils';
+import { filterDeck } from '@/features/discover/lib/deck-filter';
 import { useSession } from './session-store';
 import { closeModal, toast, openModal, useUi } from './ui-store';
 import { navigate } from '@/lib/navigation';
@@ -84,11 +86,14 @@ type ByRole<T> = Record<Role, T>;
 export type FriendState = 'verified' | 'verifying' | 'invited' | 'removed';
 
 export const TIMES = ['10:00', '11:30', '14:00', '16:30'];
-export const ROLES_BASE = ROLES_SEED.length;
+/** Rows of `roles` before the recruiter's real jobs: none (the demo jobs are gone). */
+export const ROLES_BASE = 0;
 const CANDIDATE_WEEKLY = 10;
 
 export interface AppState {
   credits: number;
+  /** A recruiter's own Credits from the server (GET /account/standing), 0 until loaded. */
+  recCredits: number;
   people: Profile[];
   companies: Profile[];
   req: ByRole<ReceivedRequest[]>;
@@ -157,6 +162,8 @@ export interface AppState {
     /** Recruiters: the job they are hiring for on Discover, and the job id of each row of `roles`. */
     jobId: number | null;
     roleIds: number[];
+    /** Founders in limited access: swipes used today, counted on the server (null = no daily limit). */
+    swipesToday: number | null;
     /** Chats by card id, newest conversation first in chatOrder. */
     chats: Record<string, LiveChat>;
     chatOrder: string[];
@@ -214,10 +221,11 @@ export function allDeck(s: AppState, r: Role): Profile[] {
 export function ghostCo(s: AppState, r: Role, x: Profile | undefined) {
   return r === 'candidate' && x?.id === 'meraki' && s.ghostE;
 }
-/** The Discover deck (from the backend), best fit first. */
-export function deckOf(s: AppState, r: Role): Profile[] {
+/** The Discover deck (from the backend), best fit first, narrowed by the Filters pop-up (`all` = without the filters). */
+export function deckOf(s: AppState, r: Role, all = false): Profile[] {
   const sn = s.seen[r];
-  return s.live.deck[r].map((id) => findProfile(s, id)).filter((x): x is Profile => !!x && sn.indexOf(x.id) < 0);
+  const cards = s.live.deck[r].map((id) => findProfile(s, id)).filter((x): x is Profile => !!x && sn.indexOf(x.id) < 0);
+  return all ? cards : filterDeck(cards, r, s.filt[r], s.sal[r]);
 }
 
 /** Stands in when a profile is not loaded (a link to a card that is gone): never a real person. */
@@ -292,11 +300,12 @@ const FRIENDS: Array<[string, FriendState]> = [['Meera Iyer', 'verified'], ['Kab
 function initialState(): AppState {
   return {
     credits: CANDIDATE_WEEKLY,
+    recCredits: 0,
     people: [],
     companies: [],
     req: { candidate: [], employer: [] },
     sent: { candidate: [], employer: [] },
-    roles: [...clone(ROLES_SEED), ...lsGet<RoleRow[]>('role_jobs', [])],
+    roles: [],
     idx: { candidate: 0, employer: 0 },
     mIdx: { candidate: 0, employer: 0 },
     seen: { candidate: [], employer: [] },
@@ -310,26 +319,16 @@ function initialState(): AppState {
     mTab: 'cards',
     chatSel: { candidate: 'role', employer: 'role' },
     threads: { candidate: { role: [] }, employer: { role: [] } },
-    sys: {
-      candidate: [
-        { title: 'Welcome to rôle.', text: 'Your profile is verified. You get 10 free Credits every week. Browsing is free. A request costs 1 Credit.' },
-        { title: 'Request expiring', text: 'Kaleido Films has not answered your request yet. It expires in 7 days.' },
-        { title: 'Request expired', text: 'Your request to Northline Accounts expired after 15 days. They may be busy. You can try again later.' },
-      ],
-      employer: [
-        { title: 'Welcome to rôle.', text: 'Your company is verified. Candidates see your badge on your profile and card.' },
-        { title: 'Reply needed', text: 'Aarav Shah is waiting for your reply. A reply within 24 hours earns 2 Credits. No reply by 15 days costs 6 Credits in all.' },
-        { title: 'Credits alert', text: 'Your Credits have halved. Not hiring right now? Switch on Ghost mode to protect the rest.' },
-      ],
-    },
-    unread: { candidate: 1, employer: 2 },
+    // rôle.'s one-way notes: none until the server sends them (no made-up notifications)
+    sys: { candidate: [], employer: [] },
+    unread: { candidate: 0, employer: 0 },
     notes: {},
     hired: {},
     conf: false,
     nh: {},
     nhC: {},
     attachOpen: false,
-    filt: { candidate: ['Hybrid'], employer: ['Design and Creative'] },
+    filt: { candidate: [], employer: [] },
     fadd: { candidate: {}, employer: {} },
     sal: { candidate: { ...SALARY.def.candidate }, employer: { ...SALARY.def.employer } },
     ghost: false,
@@ -339,7 +338,7 @@ function initialState(): AppState {
     mtg: null,
     cal: { y: 0, m: 0, sel: [], tm: {}, fade: false },
     pk: { y: 0, m: 0, d: null, t: null },
-    reminders: lsGet<Reminder[]>('role_rem', []),
+    reminders: [],
     inv: { friends: clone(FRIENDS), bal: { candidate: 6, employer: 6 }, debt: 0 },
     cnt: { h: 38, r: 126, j: 842 },
     cntSeen: false,
@@ -349,7 +348,7 @@ function initialState(): AppState {
     jd: 0,
     editJob: null,
     srchOpen: false,
-    live: { loaded: { candidate: false, employer: false }, deck: { candidate: [], employer: [] }, canRequest: false, jobId: null, roleIds: [], chats: {}, chatOrder: [] },
+    live: { loaded: { candidate: false, employer: false }, deck: { candidate: [], employer: [] }, canRequest: false, jobId: null, roleIds: [], swipesToday: null, chats: {}, chatOrder: [] },
   };
 }
 
@@ -839,7 +838,6 @@ export const useApp = create<AppState & AppActions>()(
       set((d) => {
         d.reminders = rem;
       });
-      lsSet('role_rem', rem);
       try {
         if (window.Notification && Notification.permission === 'default') void Notification.requestPermission();
       } catch {
@@ -870,7 +868,6 @@ export const useApp = create<AppState & AppActions>()(
           /* ignore */
         }
       });
-      if (changed) lsSet('role_rem', get().reminders);
     },
 
     saveRole: (row) => {
@@ -880,19 +877,19 @@ export const useApp = create<AppState & AppActions>()(
         else d.roles.push(row);
         d.editJob = null;
       });
-      lsSet('role_jobs', get().roles.slice(ROLES_BASE));
     },
 
     deleteRole: (i) => {
-      if (i < ROLES_BASE) return;
-      set((d) => {
-        d.roles.splice(i, 1);
-        d.req.employer.forEach((r) => {
-          if (r.job != null && r.job > i) r.job--;
+      // one of the recruiter's real jobs: deleted on the server, then the list is loaded again
+      const jobId = get().live.roleIds[i];
+      if (jobId != null) {
+        void jobsService.remove(jobId).then((j) => {
+          if (j.code !== 1) return toast(errMsg(j));
+          toast('Job deleted.', 'Requests still waiting on it were declined.');
+          void syncMatching();
         });
-      });
-      lsSet('role_jobs', get().roles.slice(ROLES_BASE));
-      toast('Job deleted.');
+        return;
+      }
     },
 
     resetFilters: () => {
@@ -926,8 +923,6 @@ export function askSend(id: string) {
   if (sendOk(role())) useApp.getState().sendRequest(id);
   else openModal('sendwarn', id);
 }
-
-export { FILTERS };
 
 /* ---------- Discover / Requests / Matches from the backend ---------- */
 
@@ -1014,9 +1009,11 @@ export function syncMatching(): Promise<void> {
         d.roles = myJobs.map(roleRow);
         d.live.roleIds = roleIds;
         d.live.jobId = deck.data?.job_id ?? jobId;
+        d.live.swipesToday = deck.data?.swipes_today ?? null;
       }
       d.live.deck[r] = cards.map((c) => c.card_id);
       d.live.canRequest = !!deck.data?.can_request;
+      if (r === 'candidate' && deck.data?.credits) d.credits = deck.data.credits.left;
       d.live.loaded[r] = true;
       d.req[r] = received.map((q) => ({
         id: q.card.card_id,
@@ -1035,6 +1032,16 @@ export function syncMatching(): Promise<void> {
     syncing = null;
   });
   return syncing;
+}
+
+/** Job seekers: this week's Credits from the server, for the top bar on any page (Discover also loads them). */
+export async function loadCredits() {
+  if (role() !== 'candidate') return;
+  const j = await matchingService.credits();
+  if (j.code === 1 && j.data) {
+    const left = j.data.credits.left;
+    useApp.getState().set((d) => void (d.credits = left));
+  }
 }
 
 /** Recruiters: the job the Discover deck is for. */
@@ -1072,6 +1079,12 @@ async function liveSwipe(x: Profile, dir: 'left' | 'right') {
     d.idx[r] = n ? d.idx[r] % n : 0;
   });
   const j = await matchingService.swipe({ job_id: live.jobId, candidate_id: live.candidateId, action: dir === 'right' ? 'request' : 'pass' });
+  // the server counts the Credits: take its number (the store spent one already, before asking)
+  const credits = j.data?.credits;
+  if (credits) useApp.getState().set((d) => void (d.credits = credits.left));
+  // founders: the server's count of today's swipes (the store counted this one already, before asking)
+  const used = j.data?.swipes_today;
+  if (used != null) useApp.getState().set((d) => void (d.live.swipesToday = used));
   if (j.code !== 1 || !j.data) {
     toast(errMsg(j));
     void syncMatching();

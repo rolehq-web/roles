@@ -229,11 +229,24 @@ export interface ProfileState {
   profile: Profile | null;
 }
 
+export interface FacetCount {
+  value: string;
+  jobs: number;
+}
+
 /** GET /jobs/guest/facets */
 export interface JobFacets {
   total: number;
   /** First part of each listed job's location ("Mumbai"), sorted. */
   locations: string[];
+  /** Values that have jobs, with how many, most first (sector = backend key, e.g. "marketing"). */
+  cities?: FacetCount[];
+  job_types?: Array<{ value: ApiJob['job_type']; jobs: number }>;
+  work_modes?: Array<{ value: ApiJob['work_mode']; jobs: number }>;
+  sectors?: FacetCount[];
+  /** The highest salary (₹ per year) / experience (years) any job states; null when none does. */
+  salary_max?: number | string | null;
+  experience_max?: number | null;
   companies: Array<{ name: string; jobs: number; job_types: ApiJob['job_type'][]; cities: string[] }>;
 }
 
@@ -280,6 +293,22 @@ export interface AccountSettings {
   profile: { status: 'draft' | 'published' | null; headline: string | null; city: string | null } | null;
   /** Job seekers only. */
   resumes: { count: number; default_name: string | null } | null;
+}
+
+/** A verification step on the company profile: submitted = being checked. */
+export type CompanyStepStatus = 'submitted' | 'verified' | 'rejected';
+
+/** GET /account/company (recruiters). Worked out on the server from their jobs and verification steps. */
+export interface CompanyInfo {
+  /** null until they post a job */
+  name: string | null;
+  industry: string | null;
+  team_size: number | null;
+  company_type: CompanyType | null;
+  registration: { status: CompanyStepStatus; business_type: 'opc' | 'pvt_ltd' | 'llp' | null } | null;
+  domain: { status: CompanyStepStatus; domain: string } | null;
+  work_email: { status: CompanyStepStatus } | null;
+  verification_status: Verification['status'];
 }
 
 /* ---------- Matching (Discover → request → match) ---------- */
@@ -356,6 +385,16 @@ export interface Match {
   id: number;
   matched_at: string;
   card: MatchCard;
+}
+
+/** A job seeker's Credits this week (GET /matching/credits; also on the deck and swipe answers). */
+export interface Credits {
+  plan: 'free';
+  weekly: number;
+  used: number;
+  left: number;
+  /** next Monday 00:00 India time */
+  resets_at: string;
 }
 
 export interface MyJob extends ApiJob {

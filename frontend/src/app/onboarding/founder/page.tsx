@@ -10,7 +10,7 @@ import { enterApp, limitText, submitVerification } from '@/features/onboarding/a
 import { FOUNDER_KEYS } from '@/features/onboarding/lib/flow';
 
 const STAGES: Array<[string, string, string]> = [
-  ['Identity verification', 'Through DigiLocker', 'Start'],
+  ['Identity verification', 'With your Aadhaar card', 'Start'],
   ['Company registration', 'Upload one registration document', 'Upload'],
   ['Domain live', 'We check your company domain is live', 'Check'],
   ['Work email', 'Confirm a mailbox on your domain', 'Confirm'],

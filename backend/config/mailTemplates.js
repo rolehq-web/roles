@@ -114,6 +114,21 @@ const TEMPLATES = {
         note: "If you didn't delete your account, contact our support team.",
     }),
 
+    // To the client a freelancer named in "Client attestation". data: { clientName, freelancer, token }.
+    // The link opens the answer page (yes / no), no account needed
+    client_attestation: ({ clientName, freelancer, token }) => ({
+        subject: `${freelancer} named you as a client on ${appName()}`,
+        preheader: "Did you work with them? One click to answer.",
+        title: "Did you work with this freelancer?",
+        greeting: hi(clientName),
+        paragraphs: [
+            `**${freelancer}** is verifying their freelance work on ${appName()}, a hiring app, and named you as a client they worked for.`,
+            "Please tell us whether that is true. It takes one click, and you don't need an account.",
+        ],
+        button: { label: "Answer yes or no", url: appLink(`/attest?token=${encodeURIComponent(token)}`) },
+        note: `The link works for ${constant.CLIENT_ATTESTATION.LINK_DAYS} days. If you don't know this person, open it and answer **No**. Your email is used only for this question.`,
+    }),
+
     // Any other message (announcements, one-off emails), no code needed.
     // data: { subject, title, name?, paragraphs: [...], button?: { label, url }, note? }
     message: ({ subject, title, name, paragraphs = [], button, note, preheader }) => ({

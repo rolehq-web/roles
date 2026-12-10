@@ -1,0 +1,15 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/api/v1/matching/passes'
+order: 10000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('code 1', () => pm.expect(body.code).to.eql(1));
+      const list = (body.data && body.data.passes) || [];
+      if (list.length && list[0].id != null) {
+        pm.collectionVariables.set('pass_id', String(list[0].id));
+        console.log('pass_id =', list[0].id);
+      }

@@ -1,0 +1,20 @@
+$kind: http-request
+description: |-
+  DELETES the logged-in account (live database). Use it only on a temporary account you signed up from Postman.
+method: DELETE
+url: '{{base_url}}/api/v1/account'
+order: 9000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "password": "current password"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

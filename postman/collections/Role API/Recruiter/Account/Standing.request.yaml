@@ -1,0 +1,11 @@
+$kind: http-request
+description: |-
+  Warning level (and recruiters' Credits).
+method: GET
+url: '{{base_url}}/api/v1/account/standing'
+order: 3000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

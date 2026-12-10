@@ -1,0 +1,14 @@
+$kind: http-request
+description: |-
+  Only the side the request was sent to. → { match }
+method: POST
+url: '{{base_url}}/api/v1/matching/requests/:id/accept'
+order: 7000
+pathVariables:
+  - key: id
+    value: '{{request_id}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

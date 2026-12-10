@@ -1,0 +1,9 @@
+$kind: http-request
+description: |-
+  The file itself, not JSON.
+method: GET
+url: '{{base_url}}/api/v1/resumes/:id/file'
+order: 6000
+pathVariables:
+  - key: id
+    value: '{{resume_id}}'

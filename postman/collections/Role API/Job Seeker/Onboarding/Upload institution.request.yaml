@@ -1,0 +1,23 @@
+$kind: http-request
+method: POST
+url: '{{base_url}}/api/v1/onboarding/documents/:step'
+order: 2000
+pathVariables:
+  - key: step
+    value: 'institution'
+body:
+  type: formdata
+  content:
+    - key: files
+      type: file
+      src: ''
+      description: '1 file(s), PDF / JPG / PNG, 10 MB: choose the file(s)'
+    - key: doc_type
+      type: text
+      value: 'id_card'
+      description: 'id_card | bonafide_letter | graduation_certificate'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

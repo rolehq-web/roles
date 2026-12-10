@@ -1,9 +1,11 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ROUTES } from '@/constants/routes';
+import { Icon } from '@/components/ui/Icon';
 import { lsRaw, lsRawSet } from '@/lib/storage';
 import { useSession } from '@/store/session-store';
+import { openModal } from '@/store/ui-store';
 
 /**
  * Recruiters: the first time the app sees their documents passed the check (verification.status = verified),
@@ -31,22 +33,64 @@ export function verificationDue(due: string | null | undefined): string {
 }
 
 /**
- * Shown at the top of every app page while the documents are being checked (up to 7 days after Submit).
- * The user can use the app meanwhile; if the check fails, the account can no longer use it.
+ * While the documents are being checked (up to 7 days after Submit): shown at the top of the app once per user in
+ * this browser (closed with ×, gone on the next page). After that the (i) by the Credits coin opens it again
+ * (VerificationInfoButton). The user can use the app meanwhile; if the check fails, the account can no longer use it.
  */
 export function VerificationBanner() {
   const verification = useSession((s) => s.status?.verification);
-  if (verification?.status !== 'pending') return null;
-  const late = verification.due_at && new Date(verification.due_at).getTime() < Date.now();
+  const userId = useSession((s) => s.user?.id);
+  const pending = verification?.status === 'pending';
+  const [show, setShow] = useState(false);
+
+  useEffect(() => {
+    if (!pending || !userId) return;
+    const key = `role_verification_banner_seen_${userId}`;
+    if (lsRaw(key)) return;
+    lsRawSet(key, String(Date.now()));
+    setShow(true);
+  }, [pending, userId]);
+
+  if (!show || !pending) return null;
+  const late = verification?.due_at && new Date(verification.due_at).getTime() < Date.now();
   return (
     <div className="wrap" style={{ paddingBottom: 0 }}>
-      <div className="note" role="status" style={{ background: 'rgba(180,109,57,.16)', color: 'var(--sand)' }}>
+      <div className="note" role="status" style={{ background: 'rgba(180,109,57,.16)', color: 'var(--sand)', position: 'relative', paddingRight: 44 }}>
+        <button
+          type="button"
+          aria-label="Close"
+          title="Close. Tap the (i) by your Credits to see this again"
+          onClick={() => setShow(false)}
+          style={{ position: 'absolute', top: 8, right: 8, width: 28, height: 28, display: 'grid', placeItems: 'center', border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', opacity: 0.75 }}
+        >
+          <Icon name="x" size={16} />
+        </button>
         <b>We are checking your documents.</b>{' '}
         {late
           ? 'This is taking a little longer than usual. You can keep using rôle. meanwhile.'
-          : `It takes up to 7 days (by ${verificationDue(verification.due_at)}). You can use rôle. as normal until then.`}{' '}
+          : `It takes up to 7 days (by ${verificationDue(verification?.due_at)}). You can use rôle. as normal until then.`}{' '}
         <span style={{ color: 'var(--red-soft)' }}>If verification fails, you will no longer be able to use rôle.</span>
       </div>
     </div>
+  );
+}
+
+/** The small (i) by the Credits coin while the documents are being checked: opens the warning again. */
+export function VerificationInfoButton() {
+  const pending = useSession((s) => s.status?.verification?.status === 'pending');
+  if (!pending) return null;
+  return (
+    <button
+      type="button"
+      aria-label="We are checking your documents"
+      title="We are checking your documents"
+      onClick={(e) => {
+        e.stopPropagation();
+        openModal('verifypending');
+      }}
+      style={{ display: 'inline-grid', placeItems: 'center', width: 26, height: 26, flexShrink: 0, border: 0, borderRadius: '50%', background: 'transparent', color: 'inherit', cursor: 'pointer', opacity: 0.8 }}
+    >
+      <Icon name="info" size={18} />
+    </button>
   );
 }

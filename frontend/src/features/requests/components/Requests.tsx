@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/ui/Loader';
 import { useEffect, useRef, useState } from 'react';
 import { Icon, Glyph } from '@/components/ui/Icon';
 import { Avatar } from '@/components/ui/Avatar';
@@ -124,8 +125,14 @@ export function Requests() {
         <div className="mt16" style={{ maxWidth: 820 }}>
           {!out.length && (
             <div className="panel" style={{ textAlign: 'center', padding: 50 }}>
-              <div className="h-m">{loaded ? 'No requests sent yet' : 'Loading…'}</div>
-              {loaded && <p className="sub mt8">Swipe right on Discover to send one.</p>}
+              {loaded ? (
+                <>
+                  <div className="h-m">No requests sent yet</div>
+                  <p className="sub mt8">Swipe right on Discover to send one.</p>
+                </>
+              ) : (
+                <Loader label="Loading the requests you sent…" />
+              )}
             </div>
           )}
           {out.map((o) => {
@@ -159,8 +166,14 @@ export function Requests() {
       <div className="wrap">
         {header}
         <div className="panel mt24" style={{ textAlign: 'center', padding: 60 }}>
-          <div className="h-m">{loaded ? 'Nothing waiting' : 'Loading…'}</div>
-          <p className="sub mt8">New requests land here.</p>
+          {loaded ? (
+            <>
+              <div className="h-m">Nothing waiting</div>
+              <p className="sub mt8">New requests land here.</p>
+            </>
+          ) : (
+            <Loader label="Loading your requests…" />
+          )}
         </div>
       </div>
     );

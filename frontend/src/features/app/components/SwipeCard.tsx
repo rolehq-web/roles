@@ -1,11 +1,12 @@
 'use client';
 import { forwardRef, type ReactNode } from 'react';
 import { Icon } from '@/components/ui/Icon';
-import { COMPANY_CREDITS, type Profile } from '@/constants/demo-data';
+import type { Profile } from '@/constants/demo-data';
 import { openModal } from '@/store/ui-store';
 import { openProfile } from '@/store/app-store';
 import { useSession } from '@/store/session-store';
 import { RefBadge, RepBadge, Stats, StrengthsGrowth, Tags } from './badges';
+import { companyCredits } from '../lib/reputation';
 
 const CARD_TEXT = 280;
 const CARD_TAGS = 8;
@@ -16,9 +17,12 @@ export const SwipeCard = forwardRef<HTMLDivElement, { x: Profile; id?: string; h
   ref,
 ) {
   const cand = useSession((s) => s.role) === 'candidate';
-  const showRep = cand && COMPANY_CREDITS[x.id] != null;
   // Backend cards: Verified only once the documents passed the check (demo cards always show it)
   const card = x.live?.card;
+  // The recruiter's Credit badge needs their Credits from the server, which cards don't carry yet: none shown
+  // (it used made-up numbers matched by company name)
+  const rep: number | null = null;
+  const showRep = cand && rep != null;
   const verified = !card || (card.kind === 'job' ? card.company_verified : card.person.verified);
   // The card stays readable: a long "about" and many skills are cut here (the full profile shows all of them)
   const desc = x.desc.length > CARD_TEXT ? x.desc.slice(0, CARD_TEXT - 1).trimEnd() + '…' : x.desc;
@@ -52,17 +56,26 @@ export const SwipeCard = forwardRef<HTMLDivElement, { x: Profile; id?: string; h
         {(x.ref || showRep) && (
           <div className="row wrapr" style={{ marginBottom: 16, gap: 8 }}>
             <RefBadge x={x} />
-            {showRep && <RepBadge n={COMPANY_CREDITS[x.id]} id={x.id} />}
+            {showRep && <RepBadge n={rep} id={x.id} />}
           </div>
         )}
         <p className="p-text">{desc}</p>
         <Stats stats={x.stats} />
         <Tags tags={tags} />
         <StrengthsGrowth x={x} />
-        {!hideProfileLink && (
-          <button className="link mt16" onClick={() => (x.live?.kind === 'job' ? openModal('jd', x.id) : openProfile(x.id))}>
-            {x.live?.kind === 'job' ? 'View job details' : 'View full profile'}
-          </button>
+        {(!hideProfileLink || x.live) && (
+          <div className="row mt16" style={{ gap: 16 }}>
+            {!hideProfileLink && (
+              <button className="link" onClick={() => (x.live?.kind === 'job' ? openModal('jd', x.id) : openProfile(x.id))}>
+                {x.live?.kind === 'job' ? 'View job details' : 'View full profile'}
+              </button>
+            )}
+            {x.live && (
+              <button className="link" style={{ marginLeft: 'auto', color: 'var(--text-3)', fontSize: 13 }} onClick={() => openModal('report', x.id)}>
+                Report
+              </button>
+            )}
+          </div>
         )}
       </div>
       {children}

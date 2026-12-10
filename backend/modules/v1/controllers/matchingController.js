@@ -37,6 +37,10 @@ const matchingController = {
     async undoPass(request, res) {
         return matchingModule.undoPass(request, res);
     },
+
+    async getCredits(request, res) {
+        return matchingModule.getCredits(request, res);
+    },
 };
 
 export default matchingController;

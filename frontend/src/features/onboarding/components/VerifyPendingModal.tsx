@@ -23,7 +23,7 @@ export function VerifyPendingModal() {
       </div>
       <div className="row mt24">
         <button className="btn clay" onClick={closeModal}>
-          Got it, start using the app
+          Got it
         </button>
       </div>
     </>

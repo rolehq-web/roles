@@ -1,0 +1,71 @@
+$kind: http-request
+description: |-
+  Saves and publishes. The first save takes the job seeker into the app (active).
+method: PUT
+url: '{{base_url}}/api/v1/profile'
+order: 5000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "full_name": "Rahul Sharma",
+      "headline": "Product designer",
+      "city": "Mumbai",
+      "about": "I design simple products.",
+      "experience": [
+        {
+          "title": "Product Designer",
+          "company": "Studio Meraki",
+          "start": "2022-04",
+          "end": null,
+          "is_current": true,
+          "employment_type": "full_time",
+          "location": "Mumbai",
+          "description": "Design system and app screens",
+          "proof_file_id": null
+        }
+      ],
+      "education": [
+        {
+          "degree": "B.Des",
+          "field": "Communication Design",
+          "institution": "NID",
+          "start_year": 2017,
+          "year": 2021,
+          "grade": "8.2",
+          "proof_file_id": null
+        }
+      ],
+      "skills": [
+        "Figma",
+        "Product Design"
+      ],
+      "certifications": [
+        {
+          "name": "Google UX Design",
+          "issuer": "Google",
+          "year": 2022,
+          "link": "https://example.com/cert",
+          "proof_file_id": null
+        }
+      ],
+      "projects": [
+        {
+          "title": "Banking app redesign",
+          "description": "Case study",
+          "link": "https://example.com/case",
+          "file_id": null
+        }
+      ],
+      "disability": "",
+      "strengths": "Clear thinking and fast prototypes",
+      "growth_areas": "Public speaking"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

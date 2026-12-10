@@ -1,17 +1,23 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { Loader } from '@/components/ui/Loader';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, Glyph } from '@/components/ui/Icon';
 import { Pagination } from '@/components/shared/Pagination';
 import { useJobs } from '../store';
 import { useJobFacets, useJobsPage } from '../hooks';
-import { EMPTY_FILTERS, JOB_CATEGORIES, JOB_TYPE, toQuery, type JobFilters } from '../lib/job-utils';
+import { EMPTY_FILTERS, JOB_CATEGORIES, JOB_TYPE, WORK_MODE, facetOptions, toQuery, type JobFilters } from '../lib/job-utils';
 import { JobRow } from './JobCard';
+import { registerJobFilters } from '../lib/filter-bus';
+import { openModal } from '@/store/ui-store';
 
 const PER_PAGE = 10;
 const TYPES = Object.values(JOB_TYPE);
-const MODES = ['Onsite', 'Hybrid', 'Remote'];
+const MODES = Object.values(WORK_MODE);
 
 type Draft = Pick<JobFilters, 'q' | 'loc' | 'cat' | 'min' | 'max' | 'mode' | 'smin' | 'smax'>;
+
+/** The choices, plus the one picked if no job has it any more (so the box still shows it). */
+const withPicked = (options: string[], picked: string) => (picked && !options.includes(picked) ? [...options, picked] : options);
 
 /** Only whole numbers 0–50 in the years boxes. */
 const yearsInput = (v: string) => v.replace(/\D/g, '').slice(0, 2);
@@ -48,7 +54,32 @@ export function JobsBrowser({ initial, only, showApply }: { initial?: Partial<Jo
   );
   const { jobs: list, total, loading } = useJobsPage(query);
 
+  // the choices come from the listed jobs (only what has jobs); every value until they load
+  const opts = facetOptions(facets);
   const locs = facets?.locations || [];
+  const types = facets?.job_types ? opts.types.map((o) => o.label) : TYPES;
+  const modes = facets?.work_modes ? opts.modes.map((o) => o.label) : MODES;
+
+  // The Filters pop-up ("More filters") reads and sets these filters, and counts the jobs its picks give
+  const live = useRef({ F, saved, appliedKeys, only });
+  live.current = { F, saved, appliedKeys, only };
+  useEffect(() => {
+    registerJobFilters({
+      get: () => live.current.F,
+      apply: (patch) => {
+        setF((f) => ({ ...f, ...patch }));
+        setDraft({});
+        setPage(1);
+      },
+      query: (patch) => {
+        const l = live.current;
+        return toQuery({ ...l.F, ...patch }, { saved: l.saved, applied: l.appliedKeys, only: l.only, page: 1, limit: 1 });
+      },
+    });
+    return () => registerJobFilters(null);
+  }, []);
+  // filters set in the pop-up that the box on the left doesn't show
+  const more = [F.sector, F.cat, F.loc, F.min, F.max].filter(Boolean).length;
   const pages = Math.ceil(total / PER_PAGE);
   const cur = Math.min(page, Math.max(1, pages));
 
@@ -84,7 +115,7 @@ export function JobsBrowser({ initial, only, showApply }: { initial?: Partial<Jo
         </label>
         <label>
           <Glyph name="catAll" size={16} />
-          <Select value={val('cat')} label="All job types" ariaLabel="Job type" options={TYPES} onChange={d('cat')} />
+          <Select value={val('cat')} label="All job types" ariaLabel="Job type" options={withPicked(types, val('cat'))} onChange={d('cat')} />
         </label>
         <div className="jexp" role="group" aria-label="Years of experience">
           <Glyph name="cap" size={16} />
@@ -108,7 +139,7 @@ export function JobsBrowser({ initial, only, showApply }: { initial?: Partial<Jo
             </button>
           </div>
           <label>Work mode</label>
-          <Select value={val('mode')} label="Any work mode" ariaLabel="Work mode" options={MODES} onChange={d('mode')} />
+          <Select value={val('mode')} label="Any work mode" ariaLabel="Work mode" options={withPicked(modes, val('mode'))} onChange={d('mode')} />
           <label>Salary range (LPA)</label>
           <div className="row" style={{ gap: 8 }}>
             <input type="number" min={0} placeholder="Min LPA" aria-label="Minimum salary in LPA" value={val('smin')} onChange={(e) => d('smin')(e.target.value)} />
@@ -128,6 +159,9 @@ export function JobsBrowser({ initial, only, showApply }: { initial?: Partial<Jo
           <button className="btn clay full mt16" onClick={go}>
             Apply filters
           </button>
+          <button className="btn line full mt8" onClick={() => openModal('jobfilters')}>
+            More filters{more > 0 && ` (${more} on)`}
+          </button>
         </aside>
 
         <div className="jmain">
@@ -139,6 +173,14 @@ export function JobsBrowser({ initial, only, showApply }: { initial?: Partial<Jo
               <span className="jtag">
                 {tag.short}{' '}
                 <button onClick={() => { setF((f) => ({ ...f, tag: null })); setPage(1); }} aria-label="Remove">
+                  ×
+                </button>
+              </span>
+            )}
+            {F.sector && (
+              <span className="jtag">
+                {F.sector}{' '}
+                <button onClick={() => { setF((f) => ({ ...f, sector: undefined })); setPage(1); }} aria-label="Remove">
                   ×
                 </button>
               </span>
@@ -163,9 +205,7 @@ export function JobsBrowser({ initial, only, showApply }: { initial?: Partial<Jo
 
           <div className="jlist">
             {loading && !list.length ? (
-              <div className="lpempty">
-                <b>Loading jobs…</b>
-              </div>
+              <Loader label="Loading jobs…" />
             ) : list.length ? (
               list.map((j) => <JobRow key={j.key} job={j} showApply={showApply} />)
             ) : (

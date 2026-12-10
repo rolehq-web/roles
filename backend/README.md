@@ -118,7 +118,7 @@ All paths start with `/api/v1`.
 | --- | --- | --- |
 | `GET /onboarding/status` | both | Where the user is and which steps are left |
 | `POST /onboarding/documents/:step` | both | Uploads files, saved encrypted |
-| `POST /onboarding/identity` | both | DigiLocker identity (not connected yet; a stub in development). No face match |
+| `POST /onboarding/identity` | both | Aadhaar card photo (`aadhaar_front`) and the name on it (`aadhaar_name`) checked by Digio (`DIGIO_*` in `.env`; a stub in development without them). No face match |
 | `POST /onboarding/submit` | both | All steps done → verification complete |
 | `POST /onboarding/candidate-type` | job seekers | Picks full_time / freelancer / intern |
 | `POST /onboarding/client-attestation` | freelancers | Client's name and email |
@@ -230,5 +230,5 @@ signup
 - The profile card is built from the resume by libraries on this server (PDF / DOCX / DOC text, OCR for images):
   no paid API, nothing leaves the server, and the same documents are never read twice.
 
-**Not connected yet:** DigiLocker (identity), an SMS provider in production, logout, and discover / chat / managing
+**Not connected yet:** DigiLocker (date of birth / gender), an SMS provider in production, logout, and discover / chat / managing
 applicants.

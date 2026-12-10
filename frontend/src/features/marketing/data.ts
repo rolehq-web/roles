@@ -23,17 +23,17 @@ const img = (id: string, w: number, ratio: number) => `https://images.unsplash.c
 
 export const BLOG_POSTS: BlogPost[] = [
   {
-    slug: 'how-to-spot-a-fake-job-offer',
-    title: 'How to spot a fake job offer',
-    tag: 'Safety',
+    slug: 'looking-for-a-new-job-while-you-have-one',
+    title: 'Looking for a new job while you still have one',
+    tag: 'Job seekers',
     date: '24 Nov 2026',
     minutes: 4,
-    excerpt: 'A real employer never asks you for money. Here are the signs that an offer is not what it seems, and how rôle. keeps them out.',
+    excerpt: 'Most people look for their next rôle while still in their current one. Here is how to do it calmly, and how rôle. helps you stay discreet.',
     body: [
-      'Fake job offers usually follow the same pattern. They promise high pay for little work, they move fast, and sooner or later they ask you to pay for something: a training kit, a "registration fee" or a laptop deposit.',
-      'A genuine employer never asks a candidate for money. If anyone does, stop the conversation and report the account.',
-      'Other signs to watch for: an email from a free mail address that claims to be a large company, an interview held only over text chat, and an offer letter that arrives before you have spoken to anyone.',
-      'On rôle., every company is verified before it can post a job or reach you, and any account can be reported in two taps. A reported account is frozen while our team reviews it.',
+      'Most good moves happen while you are still employed. You can take your time, compare offers properly and leave on good terms, without the pressure of an empty month.',
+      'Start by being clear about why you want to move: the work, the pay, the team or the place. It helps you say no to rôles that fix the wrong thing.',
+      'Keep it discreet. On rôle. you can hide your profile from specific companies, such as your current employer, and your name and contact details are shared only after a match.',
+      'If you need a break from looking, switch on Ghost mode. You are hidden from every deck until you switch it off, and nothing you have built is lost.',
     ],
     image: 'photo-1565688534245-05d6b5be184a',
   },
@@ -61,7 +61,7 @@ export const BLOG_POSTS: BlogPost[] = [
     excerpt: 'Most hiring apps check only one side. Here is why rôle. checks job seekers and recruiters alike, and what that means for you.',
     body: [
       "Trust on a hiring app breaks when either side can pretend. A fake recruiter wastes a candidate's time or worse; a fake profile wastes a recruiter's.",
-      'That is why every account on rôle. confirms its identity through DigiLocker, and then proves its education, work or company.',
+      'That is why every account on rôle. confirms its identity with an Aadhaar card, and then proves its education, work or company.',
       'Verification takes 2 to 5 business days, and a person reviews it. Founders without a registered company can start after the first of four stages, with limits that grow as they verify more.',
       'The result is a smaller, cleaner network where every connection starts with trust.',
     ],

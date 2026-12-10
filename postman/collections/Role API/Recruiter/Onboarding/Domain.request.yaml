@@ -1,0 +1,20 @@
+$kind: http-request
+description: |-
+  Founders. Must resolve in DNS.
+method: POST
+url: '{{base_url}}/api/v1/onboarding/domain'
+order: 5000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "domain": "yourcompany.com"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

@@ -1,14 +1,16 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ROUTES } from '@/constants/routes';
 import { Icon, CoinIcon } from '@/components/ui/Icon';
 import { useRole } from '@/store/session-store';
 import { openModal } from '@/store/ui-store';
-import { useApp } from '@/store/app-store';
+import { loadCredits, useApp } from '@/store/app-store';
 import { RepBadge } from '@/features/app/components/badges';
-import { MY_RECRUITER_CREDITS } from '@/features/app/lib/reputation';
+import { useMyRecruiterCredits } from '@/features/app/lib/my-credits';
 import { DiscoverSearch } from '@/features/discover/components/DiscoverSearch';
+import { filterCount } from '@/features/discover/lib/deck-filter';
+import { VerificationInfoButton } from '@/features/onboarding/components/VerificationBanner';
 import { AvatarMenu } from './AvatarMenu';
 import { BackButton } from './BackButton';
 
@@ -16,8 +18,13 @@ import { BackButton } from './BackButton';
 function CreditsPill() {
   const role = useRole();
   const credits = useApp((s) => s.credits);
+  const recCredits = useMyRecruiterCredits();
   const ref = useRef<HTMLSpanElement>(null);
   const first = useRef(true);
+  // job seekers: the server's number for this week
+  useEffect(() => {
+    if (role === 'candidate') void loadCredits();
+  }, [role]);
   useEffect(() => {
     if (first.current) {
       first.current = false;
@@ -29,20 +36,36 @@ function CreditsPill() {
     void p.offsetWidth;
     p.classList.add('bump');
   }, [credits]);
+  // the pill opens "How Credits work"
+  const open = {
+    className: 'pill clk',
+    role: 'button',
+    tabIndex: 0,
+    title: 'How Credits work',
+    onClick: () => openModal('rules'),
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openModal('rules');
+      }
+    },
+  };
   if (role === 'candidate')
     return (
-      <span className="pill" ref={ref}>
+      <span {...open} ref={ref}>
         <CoinIcon size={20} />
         <b>{credits}</b> Credits
+        <VerificationInfoButton />
       </span>
     );
   return (
-    <span className="pill">
+    <span {...open}>
       <CoinIcon size={20} />
-      <b>{MY_RECRUITER_CREDITS}</b> Credits
+      <b>{recCredits}</b> Credits
       <span style={{ marginLeft: 4 }}>
-        <RepBadge n={MY_RECRUITER_CREDITS} />
+        <RepBadge n={recCredits} />
       </span>
+      <VerificationInfoButton />
     </span>
   );
 }
@@ -70,6 +93,7 @@ export function DiscoverTopbar() {
   // requests waiting for your answer (from the backend, loaded by the Discover screen)
   const role = useRole();
   const waiting = useApp((s) => s.req[role].length);
+  const filters = useApp((s) => filterCount(role, s.filt[role], s.sal[role]));
   return (
     <div className="tbar">
       <h1>Discover</h1>
@@ -83,9 +107,13 @@ export function DiscoverTopbar() {
           <Icon name="redo" size={16} />
           <span className="lb">Review</span>
         </button>
-        <button aria-label="Filters" onClick={() => openModal('filters')}><span className="fi"><Icon name="filter" size={16} /></span><span className="lb">Filters</span></button>
+        <button aria-label={filters ? `Filters (${filters} on)` : 'Filters'} onClick={() => openModal('filters')}>
+          <span className="fi"><Icon name="filter" size={16} /></span>
+          <span className="lb">Filters</span>
+          {filters > 0 && <i className="nb f">{filters}</i>}
+        </button>
         <button className="d-account" aria-label="Settings" onClick={() => router.push(ROUTES.account)}>
-          <Icon name="gear" size={16} />
+          <Icon name="sliders" size={16} />
           <span className="lb">Settings</span>
         </button>
         <button className="d-chat" aria-label="Chat" onClick={() => router.push(ROUTES.chat)}>

@@ -1,0 +1,9 @@
+$kind: http-request
+description: |-
+  The matched job seeker's default resume: { url } or the file.
+method: GET
+url: '{{base_url}}/api/v1/matching/matches/:id/resume'
+order: 9000
+pathVariables:
+  - key: id
+    value: '{{match_id}}'

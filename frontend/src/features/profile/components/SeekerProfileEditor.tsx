@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/ui/Loader';
 /* Edit profile (job seeker): the card from GET /profile/me, saved with PUT /profile.
    Entries from the documents show "Verified" once the documents passed the check after Submit; anything added
    or changed by hand is self-declared ("Add proof") — the backend decides, the app only shows it. */
@@ -153,7 +154,7 @@ export function SeekerProfileEditor({ onboarding }: { onboarding?: boolean } = {
     });
   }, [accountName]);
 
-  if (!loaded) return <div className="wrap muted">Loading your profile…</div>;
+  if (!loaded) return <Loader variant="page" label="Loading your profile…" />;
   if (building)
     return (
       <div className="wrap" style={{ maxWidth: 640 }}>

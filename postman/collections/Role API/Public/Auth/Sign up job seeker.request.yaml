@@ -1,0 +1,38 @@
+$kind: http-request
+description: |-
+  Creates a LIVE account (shared Neon database). Send phone code and Send email code first. Delete it afterwards with Job Seeker > Account > Delete account.
+method: POST
+url: '{{base_url}}/api/v1/auth/signup'
+order: 5000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "role": "candidate",
+      "full_name": "{{new_full_name}}",
+      "email": "{{new_email}}",
+      "email_otp": "{{email_otp}}",
+      "password": "{{new_password}}",
+      "country_code": "{{new_country_code}}",
+      "mobile_number": "{{new_mobile}}",
+      "otp": "{{sms_otp}}",
+      "is_adult": true,
+      "accept_terms": true,
+      "accept_reference_check": true,
+      "device_uid": "{{candidate_device_uid}}",
+      "device_type": "web"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('logged in (code 1)', () => pm.expect(body.code).to.eql(1));
+      if (body.code === 1 && body.data && body.data.token) {
+        pm.environment.set('candidate_token', body.data.token);
+        pm.collectionVariables.set('candidate_device_uid', body.data.device_uid);
+        console.log('candidate_token saved. next_step =', body.data.next_step);
+      }

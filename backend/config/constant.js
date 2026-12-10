@@ -22,6 +22,7 @@ export default {
         "/api/v1/auth/forgot-password",
         "/api/v1/auth/reset-password",
         "/api/v1/jobs/guest", // job listing + job detail for visitors who haven't signed up
+        "/api/v1/onboarding/client-attestation/answer", // a freelancer's client answers from the emailed link
     ],
 
     // Requests per IP address per window (middleware.rateLimiter). Generous enough for a college / office
@@ -36,7 +37,16 @@ export default {
         JOB_LIST: { max: 300, minutes: 15 }, // guest job listing (home page / jobs page, no login)
         PROFILE_BUILD: { max: 20, minutes: 15 }, // "Build my profile": reads files and runs OCR (CPU)
         SWIPE: { max: 300, minutes: 15 },        // Discover swipes (pass / request)
+        ATTESTATION: { max: 30, minutes: 15 },   // the client's answer page (public, from the emailed link)
         CHAT: { max: 600, minutes: 15 },         // chat messages and polling
+        IDENTITY: { max: 20, minutes: 15 },      // Aadhaar checks with Digio (per IP; IDENTITY.PER_ACCOUNT per user)
+        API_PER_IP: { max: 3000, minutes: 15 },  // every /api request from one IP, before the api-key and token checks (server.js)
+        // Per logged-in account (middleware.accountRateLimiter), whatever the IP:
+        API: { max: 1500, minutes: 15 },         // every API together (server.js, middleware.apiRateLimiter)
+        SAVE_JOB: { max: 120, minutes: 15 },     // save / unsave a job
+        APPLY: { max: 60, minutes: 15 },         // apply for a job
+        JOB_WRITE: { max: 30, minutes: 15 },     // post / edit / delete a job
+        WRITE: { max: 120, minutes: 15 },        // other writes: answer a request, undo a pass, card, resumes, ghost mode, onboarding picks
     },
 
     // Response languages (languages/en.js, hn.js, guj.js), picked from the Accept-Language header
@@ -133,6 +143,16 @@ export default {
     // verification_steps.status
     STEP_STATUS: { SUBMITTED: "submitted", VERIFIED: "verified", REJECTED: "rejected" },
     INSTITUTION_DOC_TYPES: ["id_card", "bonafide_letter", "graduation_certificate"],
+    // Identity step: one Aadhaar card image (front), read by Digio (config/digio.js). Each check is a paid call,
+    // so an account gets PER_ACCOUNT checks per window on top of the per-IP RATE_LIMITS.IDENTITY
+    IDENTITY: {
+        TYPES: ["jpg", "png"],
+        MAX_MB: 5,
+        TIMEOUT_MS: 20000,
+        PER_ACCOUNT: { max: 5, minutes: 24 * 60 },
+        DIGIO_SANDBOX_URL: "https://ext.digio.in:444", // used when DIGIO_BASE_URL is empty
+        PROVIDER: "digio",
+    },
     // File rules of each upload step (from the mockup): how many files, which types, how big each may be
     UPLOAD_STEPS: {
         institution: { maxFiles: 1, maxMB: 10, types: ["pdf", "jpg", "png"] },
@@ -177,6 +197,21 @@ export default {
     // ---------- Jobs ----------
     JOB_TYPES: ["full_time", "part_time", "freelance", "internship"],
     WORK_MODES: ["onsite", "remote", "hybrid"],
+    // Sector filter of the jobs list (GET /jobs/guest?sector=). A job is in a sector when its title, company
+    // industry or skills has a word that starts with one of these (a trailing space = the whole word; descriptions
+    // are not read: "it", "web" and "data" are in almost every one).
+    // Keep the same words as frontend/src/features/discover/lib/sector.ts
+    JOB_SECTORS: {
+        marketing: ["marketing", "marketer", "brand", "seo", "sem", "social media", "content", "campaign", "advertis", "growth",
+            "performance marketing", "public relations", "pr ", "copywrit", "digital agency", "media buying", "sales "],
+        media_creative: ["design", "creative", "film", "video", "motion", "animat", "illustrat", "photograph", "art director",
+            "graphic", "ux", "ui", "editor", "editing", "production", "studio", "media", "music", "writer", "journalis"],
+        finance: ["finance", "financial", "account", "audit", "tax", "bank", "invest", "chartered", "ca ", "treasury", "payroll",
+            "credit", "insurance", "fintech"],
+        technology: ["developer", "engineer", "software", "tech", "data", "devops", "cloud", "programm", "frontend", "front-end",
+            "backend", "back-end", "full stack", "fullstack", "it ", "qa", "testing", "machine learning", "ai ", "cyber",
+            "mobile app", "web"],
+    },
     // The Discover card of a job (Post a job, all optional): company line, skill tags, good / hard parts
     JOB_CARD_LIMITS: { INDUSTRY: 64, TEAM_SIZE: 1000000, SKILLS: 10, SKILL: 32, STRENGTHS: 256 },
     // job_applications.status (only "applied" is used for now; the recruiter will move it later)
@@ -237,6 +272,20 @@ export default {
         // Jobs imported from job sites belong to this account: they are listed in Jobs (Apply), never in Discover,
         // because nobody is there to answer a request
         IMPORTED_JOBS_EMAIL: "scraped-jobs@role.local",
+    },
+    // ---------- Freelancer "Client attestation" ----------
+    // The client gets an email with a signed link (nothing stored for it) and answers yes / no: the step becomes
+    // verified / rejected. Each save emails the client, so an account may save it PER_ACCOUNT times a day
+    CLIENT_ATTESTATION: {
+        LINK_DAYS: 30,
+        PER_ACCOUNT: { max: 5, minutes: 24 * 60 },
+    },
+    // ---------- Job seekers' Credits (Discover) ----------
+    // One request (right swipe) = 1 Credit. WEEKLY free Credits each week, from Monday 00:00 India time.
+    // Worked out from match_requests, nothing is stored. Passes and accepting a recruiter's request are free
+    CREDITS: {
+        PLAN: "free",               // the only plan for now
+        WEEKLY: 10,
     },
     // ---------- Chat (one thread per match) ----------
     CHAT: {

@@ -1,0 +1,20 @@
+$kind: http-request
+description: |-
+  registered_company | founder
+method: POST
+url: '{{base_url}}/api/v1/onboarding/company-type'
+order: 2000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "company_type": "registered_company"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

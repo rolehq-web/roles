@@ -1,0 +1,11 @@
+$kind: http-request
+description: |-
+  Totals, cities, job types, sectors and companies for the Filters pop-up.
+method: GET
+url: '{{base_url}}/api/v1/jobs/guest/facets'
+order: 2000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

@@ -6,7 +6,8 @@ import { toast } from '@/store/ui-store';
 import { useApp, type FriendState } from '@/store/app-store';
 import { useMe } from '@/features/app/hooks';
 import { RepBadge } from '@/features/app/components/badges';
-import { MY_RECRUITER_CREDITS, repTier } from '@/features/app/lib/reputation';
+import { repTier } from '@/features/app/lib/reputation';
+import { useMyRecruiterCredits } from '@/features/app/lib/my-credits';
 
 const cw = (n: number) => n + ' Credit' + (n === 1 ? '' : 's');
 
@@ -28,7 +29,8 @@ export function Invite() {
   const bal = inv.bal[me.role];
   const link = 'role.app/invite/' + me.invite;
   const verified = inv.friends.filter((f) => f[1] === 'verified').length;
-  const t = repTier(MY_RECRUITER_CREDITS);
+  const recCredits = useMyRecruiterCredits();
+  const t = repTier(recCredits);
 
   const copy = () => {
     navigator.clipboard?.writeText('https://' + link).then(
@@ -81,10 +83,10 @@ export function Invite() {
                 </div>
                 <div className="big mt8">
                   {bal}
-                  <small>of your {MY_RECRUITER_CREDITS} Credits</small>
+                  <small>of your {recCredits} Credits</small>
                 </div>
                 <div className="row mt12" style={{ gap: 12 }}>
-                  <RepBadge n={MY_RECRUITER_CREDITS} />
+                  <RepBadge n={recCredits} />
                   <span className="sub" style={{ fontSize: 13.5 }}>
                     {t.left} more Credits to reach {t.next}
                   </span>

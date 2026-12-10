@@ -1,0 +1,5 @@
+$kind: collection
+name: 'Client attestation'
+order: 4000
+description: |-
+  The freelancer's client, from the emailed link. Put the link's token in the attestation_token variable.

@@ -1,0 +1,11 @@
+$kind: http-request
+description: |-
+  Founders: into the app with the limits of the stage reached.
+method: POST
+url: '{{base_url}}/api/v1/onboarding/enter-app'
+order: 8000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

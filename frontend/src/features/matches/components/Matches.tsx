@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/ui/Loader';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { Icon, type IconName } from '@/components/ui/Icon';
@@ -13,6 +14,7 @@ import { SwipeCard } from '@/features/app/components/SwipeCard';
 import { DeckTable } from '@/features/discover/components/DeckTable';
 import { replayClass, useCardDrag, useDeckGestures, useFitDeck } from '@/features/discover/hooks/useCardDrag';
 import { useMatchingSync } from '@/features/matching/hooks';
+import { FEATURES } from '@/constants/features';
 
 /** An empty tab: centred, says why, and points to where matches come from. */
 function EmptyState({ icon, title, text }: { icon: IconName; title: string; text: string }) {
@@ -80,7 +82,7 @@ function MatchDeck({ list }: { list: Profile[] }) {
                 <button className="btn line sm" onClick={() => openProfile(x.id)}>
                   Profile
                 </button>
-                {role === 'employer' && (
+                {role === 'employer' && FEATURES.notes && (
                   <button className="btn line sm" onClick={() => openModal('notes', x.id)}>
                     Notes
                   </button>
@@ -155,7 +157,7 @@ export function Matches() {
             <EmptyState icon="pair" title="No matches yet" text="When a request is accepted on either side, the match shows up here as a card." />
           ) : (
             <div className="panel mempty">
-              <div className="h-m">Loading your matches…</div>
+              <Loader label="Loading your matches…" />
             </div>
           )}
         </div>
@@ -171,7 +173,9 @@ export function Matches() {
         {seg}
       </div>
       <div className="mt24">
-        {tab === 'table' ? (
+        {!loaded ? (
+          <Loader label={tab === 'table' ? 'Loading your cards…' : 'Loading the cards you rejected…'} />
+        ) : tab === 'table' ? (
           <div className="tblw"><table className="tbl">
             <thead>
               <tr>
@@ -182,7 +186,7 @@ export function Matches() {
                 <th>{cand ? 'Contract' : 'Looking for'}</th>
                 <th>Fit</th>
                 <th>Status</th>
-                {!cand && <th>Notes</th>}
+                {!cand && FEATURES.notes && <th>Notes</th>}
               </tr>
             </thead>
             <tbody>
@@ -210,7 +214,7 @@ export function Matches() {
                         )}
                       </span>
                     </td>
-                    {!cand && (
+                    {!cand && FEATURES.notes && (
                       <td>
                         {acc ? (
                           <button

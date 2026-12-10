@@ -26,6 +26,30 @@ const jobController = {
     async createJob(request, res) {
         return jobModule.createJob(request, res);
     },
+
+    async updateJob(request, res) {
+        return jobModule.updateJob(request, res);
+    },
+
+    async deleteJob(request, res) {
+        return jobModule.deleteJob(request, res);
+    },
+
+    async listApplications(request, res) {
+        return jobModule.listApplications(request, res);
+    },
+
+    async listSaved(request, res) {
+        return jobModule.listSaved(request, res);
+    },
+
+    async saveJob(request, res) {
+        return jobModule.saveJob(request, res);
+    },
+
+    async unsaveJob(request, res) {
+        return jobModule.unsaveJob(request, res);
+    },
 };
 
 export default jobController;

@@ -1,10 +1,11 @@
 'use client';
-/* Jobs seen on the pages (for the job pop-up), the filter options, and the visitor's saved and applied jobs
-   (kept in this browser). Each page loads only its own page of jobs from the backend (see hooks.ts). */
+/* Jobs seen on the pages (for the job pop-up), the filter options, and the job seeker's saved and applied jobs
+   (from the server: the same on every device, nothing kept in this browser). Each page loads only its own page
+   of jobs from the backend (see hooks.ts). */
 import { create } from 'zustand';
 import { jobsService } from '@/services/jobs.service';
 import { errMsg } from '@/services/api-client';
-import { lsGet, lsSet, lsRemove, lsRaw } from '@/lib/storage';
+import { lsRemove, lsRaw } from '@/lib/storage';
 import { navigate } from '@/lib/navigation';
 import { ROUTES } from '@/constants/routes';
 import { useSession } from '@/store/session-store';
@@ -28,6 +29,8 @@ interface JobsState {
   loadFacets: (force?: boolean) => Promise<void>;
   toggleSave: (key: string) => void;
   isApplied: (key: string) => boolean;
+  /** Loads the logged-in job seeker's saved and applied jobs from the server. */
+  loadPersonal: () => Promise<void>;
   apply: (key: string) => Promise<void>;
   takePendingApply: () => void;
   clearPersonal: () => void;
@@ -39,8 +42,8 @@ let facetsLoading = false;
 export const useJobs = create<JobsState>()((set, get) => ({
   byKey: {},
   facets: null,
-  saved: lsGet<string[]>('role_saved', []),
-  applied: lsGet<Applied[]>('role_applied', []),
+  saved: [],
+  applied: [],
 
   remember: (jobs) => {
     if (!jobs.length) return;
@@ -58,13 +61,37 @@ export const useJobs = create<JobsState>()((set, get) => ({
   },
 
   toggleSave: (key) => {
-    const saved = get().saved.slice();
-    const i = saved.indexOf(key);
-    if (i < 0) saved.push(key);
-    else saved.splice(i, 1);
-    lsSet('role_saved', saved);
-    set({ saved });
-    toast(i < 0 ? 'Job saved.' : 'Removed from saved jobs.');
+    const { token, role } = useSession.getState();
+    if (!token || role !== 'candidate') {
+      closeModal();
+      useSession.getState().setRole('candidate');
+      toast('Log in as a job seeker to save jobs.', 'Saved jobs follow you to every device.');
+      navigate(token ? ROUTES.home : ROUTES.login);
+      return;
+    }
+    const before = get().saved;
+    const adding = before.indexOf(key) < 0;
+    // shown at once; put back if the server says no
+    set({ saved: adding ? [...before, key] : before.filter((k) => k !== key) });
+    const id = Number(key.replace('api-', ''));
+    void (adding ? jobsService.save(id) : jobsService.unsave(id)).then((j) => {
+      if (j.code !== 1) {
+        set({ saved: before });
+        toast(errMsg(j));
+        return;
+      }
+      toast(adding ? 'Job saved.' : 'Removed from saved jobs.');
+    });
+  },
+
+  loadPersonal: async () => {
+    const { token, role } = useSession.getState();
+    if (!token || role !== 'candidate') return set({ saved: [], applied: [] });
+    const [s, a] = await Promise.all([jobsService.saved(), jobsService.applications()]);
+    set({
+      saved: s.code === 1 && s.data ? s.data.saved.map((x) => 'api-' + x.job_id) : get().saved,
+      applied: a.code === 1 && a.data ? a.data.applications.map((x) => ({ key: 'api-' + x.job_id, at: Date.parse(x.applied_at) })) : get().applied,
+    });
   },
 
   isApplied: (key) => get().applied.some((a) => a.key === key),
@@ -94,14 +121,18 @@ export const useJobs = create<JobsState>()((set, get) => ({
     const j = await jobsService.apply(Number(key.replace('api-', '')));
     const record = () => {
       if (get().isApplied(key)) return;
-      const applied = [{ key, at: Date.now() }, ...get().applied];
-      lsSet('role_applied', applied);
-      set({ applied });
+      set({ applied: [{ key, at: Date.now() }, ...get().applied] });
     };
     if (j.code === 1) {
       record();
       closeModal();
       toast('Applied to ' + (job ? job.title : 'the job') + '.', 'You can track it in Jobs → Applied.');
+      return;
+    }
+    if (j.data && j.data.profile_required) {
+      closeModal();
+      toast(errMsg(j), 'Recruiters read your card before your application. Build it and press Save.');
+      navigate(routeFor(j.data));
       return;
     }
     if (j.data && j.data.next_step) {
@@ -123,7 +154,8 @@ export const useJobs = create<JobsState>()((set, get) => ({
   },
 
   clearPersonal: () => {
-    lsRemove('role_applied', PENDING);
-    set({ applied: [] });
+    // role_saved / role_applied: what older versions kept in the browser
+    lsRemove(PENDING, 'role_saved', 'role_applied');
+    set({ saved: [], applied: [] });
   },
 }));

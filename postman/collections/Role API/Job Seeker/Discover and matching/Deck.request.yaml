@@ -1,0 +1,14 @@
+$kind: http-request
+description: |-
+  Jobs, best fit first. Saves the first card's job id.
+method: GET
+url: '{{base_url}}/api/v1/matching/deck'
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('code 1', () => pm.expect(body.code).to.eql(1));
+      const card = ((body.data && body.data.cards) || [])[0];
+      if (card && card.job) pm.collectionVariables.set('job_id', String(card.job.id));

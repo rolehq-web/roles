@@ -1,0 +1,7 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/api/v1/profile/files/:id'
+order: 4000
+pathVariables:
+  - key: id
+    value: '{{profile_file_id}}'

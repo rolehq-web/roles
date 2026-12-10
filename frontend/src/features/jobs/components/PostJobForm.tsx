@@ -1,17 +1,20 @@
 'use client';
+import { Loader } from '@/components/ui/Loader';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ROUTES } from '@/constants/routes';
 import { Field, TextAreaField } from '@/components/ui/Field';
 import { useRole, useSession } from '@/store/session-store';
 import { toast } from '@/store/ui-store';
-import { useApp, ROLES_BASE } from '@/store/app-store';
+import { useApp, ROLES_BASE, syncMatching } from '@/store/app-store';
 import { jobsService, type CreateJobBody } from '@/services/jobs.service';
+import { matchingService } from '@/services/matching.service';
 import { errMsg } from '@/services/api-client';
+import type { MyJob } from '@/types/api';
 import { founderLimits } from '@/features/onboarding/actions';
-import { jobTypeOf, salaryRange, workModeOf } from '../lib/job-utils';
+import { JOB_TYPE, WORK_MODE, jobTypeOf, payText, salaryRange, splitDescription, workModeOf } from '../lib/job-utils';
 import { useJobs } from '../store';
-import { lsGet, lsSet } from '@/lib/storage';
+import { accountService } from '@/services/account.service';
 
 const MAX_SKILLS = 10;
 const MAX_SKILL = 32;
@@ -25,12 +28,38 @@ function skillsOf(text: string): string[] {
   return out;
 }
 
-/** Recruiter's "Post a job" form. New jobs go to the backend; edits stay local until an update API exists. */
+/** A saved job as the form's text fields (editing it): the same text the form sends when posting. */
+function formOf(j: MyJob) {
+  const { covers, expected } = splitDescription(j.description);
+  const place = j.location || '';
+  const mode = j.work_mode === 'onsite' || place.toLowerCase() === j.work_mode ? '' : ' · ' + WORK_MODE[j.work_mode];
+  return {
+    t: j.title,
+    y: JOB_TYPE[j.job_type],
+    l: place + mode,
+    p: payText(j),
+    d: covers,
+    x: expected,
+    emin: j.experience_min == null ? '' : String(j.experience_min),
+    emax: j.experience_max == null ? '' : String(j.experience_max),
+    co: j.company_name,
+    ind: j.company_industry || '',
+    size: j.team_size ? String(j.team_size) : '',
+    sk: (j.skills || []).join(', '),
+    good: j.strengths || '',
+    hard: j.growth_areas || '',
+  };
+}
+
+/** Recruiter's "Post a job" form. Posting and editing both go to the backend (POST / PUT /jobs). */
 export function PostJobForm() {
   const router = useRouter();
   const role = useRole();
   const editJob = useApp((s) => s.editJob);
   const editing = useApp((s) => (s.editJob != null ? s.roles[s.editJob] : null));
+  // the job's id on the server when it is one of the recruiter's real jobs
+  const editId = useApp((s) => (s.editJob != null ? (s.live.roleIds[s.editJob] ?? null) : null));
+  const [loading, setLoading] = useState(editId != null);
   const parts = (editing?.[1] || '').split(' · ');
   const [f, setF] = useState({
     t: editing?.[0] || '',
@@ -41,10 +70,10 @@ export function PostJobForm() {
     x: editing?.[4] || '',
     emin: '',
     emax: '',
-    co: lsGet<string>('role_company', ''),
-    // the Discover card: company line (kept for the next job), skill tags, the good / hard parts
-    ind: lsGet<string>('role_company_industry', ''),
-    size: lsGet<string>('role_company_size', ''),
+    co: '',
+    // the Discover card: company line (filled from the recruiter's newest job), skill tags, the good / hard parts
+    ind: '',
+    size: '',
     sk: '',
     good: '',
     hard: '',
@@ -53,12 +82,44 @@ export function PostJobForm() {
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((v) => ({ ...v, [k]: e.target.value }));
 
+  // Editing a real job: fill every field from the server's copy (the list row holds only a summary)
+  // A new job: the company line of the recruiter's newest job (worked out on the server)
+  useEffect(() => {
+    if (editId != null) return;
+    let gone = false;
+    void accountService.company().then((j) => {
+      const c = j.data?.company;
+      if (gone || j.code !== 1 || !c) return;
+      setF((v) => ({ ...v, co: v.co || c.name || '', ind: v.ind || c.industry || '', size: v.size || (c.team_size ? String(c.team_size) : '') }));
+    });
+    return () => {
+      gone = true;
+    };
+  }, [editId]);
+
+  useEffect(() => {
+    if (editId == null) return;
+    let gone = false;
+    void matchingService.myJobs().then((j) => {
+      if (gone) return;
+      const job = j.data?.jobs.find((x) => x.id === editId);
+      if (job) setF((v) => ({ ...v, ...formOf(job) }));
+      else setErr(j.code === 1 ? 'This job is no longer open.' : errMsg(j));
+      setLoading(false);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [editId]);
+
   if (role !== 'employer')
     return (
       <div className="wrap">
         <p className="sub">Only recruiters can post jobs.</p>
       </div>
     );
+  // Edit: the job's details come from the server before the form shows
+  if (loading) return <Loader variant="page" label="Loading the job…" />;
 
   const save = async () => {
     const t = f.t.trim(), y = f.y.trim(), l = f.l.trim(), p = f.p.trim(), d = f.d.trim(), x = f.x.trim();
@@ -70,17 +131,14 @@ export function PostJobForm() {
     if (emin != null && emax != null && emax < emin) return setErr('Experience "to" must be at least "from".');
     const row: [string, string, string, string, string] = [t, y + ' · ' + l, p, d, x || 'Not specified.'];
 
-    if (editJob != null) {
-      useApp.getState().saveRole(row);
-      toast('Job updated.');
-      router.push(ROUTES.appJobs);
-      return;
+    if (editId == null) {
+      // a quick check before asking; the server enforces the founder's limit either way
+      const lim = founderLimits(useSession.getState().status);
+      const app = useApp.getState();
+      const mine = app.live.loaded.employer ? app.live.roleIds.length : app.roles.length - ROLES_BASE;
+      if (lim && lim.jobs != null && mine >= lim.jobs)
+        return setErr('Stage ' + lim.stage + ' allows ' + lim.jobs + ' job listing' + (lim.jobs === 1 ? '' : 's') + '. Finish the next verification stage to post more.');
     }
-
-    const lim = founderLimits(useSession.getState().status);
-    const mine = useApp.getState().roles.length - ROLES_BASE;
-    if (lim && lim.jobs != null && mine >= lim.jobs)
-      return setErr('Stage ' + lim.stage + ' allows ' + lim.jobs + ' job listing' + (lim.jobs === 1 ? '' : 's') + '. Finish the next verification stage to post more.');
 
     const desc = d + (x ? '\n\nWhat is expected:\n' + x : '');
     if (desc.length < 10) return setErr('Describe the rôle in at least 10 characters.');
@@ -107,6 +165,17 @@ export function PostJobForm() {
 
     setErr('');
     setBusy(true);
+    if (editId != null) {
+      const u = await jobsService.update(editId, body);
+      setBusy(false);
+      if (u.code !== 1) return setErr(errMsg(u));
+      useApp.getState().set((d) => void (d.editJob = null));
+      toast('Job updated.', 'Job seekers see the new details now.');
+      void syncMatching();
+      void useJobs.getState().loadFacets(true);
+      router.push(ROUTES.appJobs);
+      return;
+    }
     const j = await jobsService.create(body);
     setBusy(false);
     if (j.code !== 1) {
@@ -114,10 +183,7 @@ export function PostJobForm() {
       if (j.data?.next_step) return setErr(errMsg(j) + ' Finish your verification first.');
       return setErr(errMsg(j));
     }
-    lsSet('role_company', co);
-    lsSet('role_company_industry', f.ind.trim());
-    lsSet('role_company_size', f.size);
-    useApp.getState().saveRole(row);
+    void syncMatching(); // the recruiter's jobs, from the server
     toast('Job posted.', 'Job seekers can see it now in Jobs and on your profile.');
     void useJobs.getState().loadFacets(true);
     router.push(ROUTES.appJobs);
@@ -170,8 +236,8 @@ export function PostJobForm() {
           </div>
         )}
         <div className="row" style={{ gap: 12 }}>
-          <button className="btn clay" disabled={busy} onClick={save}>
-            {busy ? 'Posting…' : editJob != null ? 'Save changes' : 'Post job'}
+          <button className="btn clay" disabled={busy || loading} onClick={save}>
+            {loading ? 'Loading…' : busy ? 'Saving…' : editJob != null ? 'Save changes' : 'Post job'}
           </button>
           <button className="link" onClick={() => router.push(ROUTES.appJobs)}>
             Cancel

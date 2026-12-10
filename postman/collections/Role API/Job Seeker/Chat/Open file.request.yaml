@@ -1,0 +1,11 @@
+$kind: http-request
+description: |-
+  { url } (Cloudinary) or the file itself.
+method: GET
+url: '{{base_url}}/api/v1/chats/:id/messages/:messageId/file'
+order: 6000
+pathVariables:
+  - key: id
+    value: '{{match_id}}'
+  - key: messageId
+    value: '{{message_id}}'

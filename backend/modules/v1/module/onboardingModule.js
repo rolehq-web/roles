@@ -6,12 +6,13 @@ import common from "../../../config/common.js";
 import constant from "../../../config/constant.js";
 import otp from "../../../config/otp.js";
 import mail from "../../../config/mail.js";
+import digio from "../../../config/digio.js";
 import middleware from "../../../middleware/middleware.js";
 import { startProfileBuild } from "../../../config/profileBuilder.js";
 
 const {
     ROLES, ONBOARDING_STEP, EDITABLE_STEPS, VERIFYING_STEPS, TYPE_CHANGE_STEPS, TYPE_STEPS, UPLOAD_STEPS, STEP_STATUS, BUSINESS_TYPES,
-    FOUNDER_STAGE_LIMITS, FREE_MAIL_DOMAINS, OTP_PURPOSE, DB_ERROR,
+    FOUNDER_STAGE_LIMITS, FREE_MAIL_DOMAINS, OTP_PURPOSE, DB_ERROR, IDENTITY, CLIENT_ATTESTATION,
 } = constant;
 
 // Steps where the user may press Submit
@@ -214,6 +215,53 @@ const saveStep = async (client, userId, stepKey, fields) => {
     );
     return result.rows[0].id;
 };
+
+// ---------- Client attestation: the client answers from a signed link (nothing is stored for the link) ----------
+// token = "<user id>.<expiry in seconds>.<signature>". The signature covers the client's email, so a link stops
+// working when the freelancer names another client
+const attestationSignature = (userId, expires, clientEmail) => crypto
+    .createHmac("sha256", process.env.OTP_SECRET)
+    .update(`client_attestation:${userId}:${expires}:${clientEmail}`)
+    .digest("base64url");
+
+const attestationToken = (userId, clientEmail) => {
+    const expires = Math.floor(Date.now() / 1000) + CLIENT_ATTESTATION.LINK_DAYS * 24 * 60 * 60;
+    return `${userId}.${expires}.${attestationSignature(userId, expires, clientEmail)}`;
+};
+
+// The step a link is for, or null when the link is wrong, expired, or for a client the freelancer replaced
+const loadAttestationStep = async (token) => {
+    const [idText, expiresText, signature] = String(token).split(".");
+    const userId = Number(idText);
+    const expires = Number(expiresText);
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !Number.isSafeInteger(expires) || !signature) {
+        return null;
+    }
+    if (expires < Date.now() / 1000) {
+        return null;
+    }
+    const result = await db.query(
+        `SELECT s.id, s.status, s.client_name, s.client_email, u.full_name
+         FROM verification_steps s JOIN users u ON u.id = s.user_id AND u.is_deleted = 0
+         WHERE s.user_id = $1 AND s.step_key = 'client_attestation' AND s.is_deleted = 0`,
+        [userId],
+    );
+    const step = result.rows[0];
+    if (!step) {
+        return null;
+    }
+    const given = Buffer.from(signature);
+    const expected = Buffer.from(attestationSignature(userId, expires, step.client_email));
+    return given.length === expected.length && crypto.timingSafeEqual(given, expected) ? step : null;
+};
+
+// What the client's page shows (never the freelancer's contact details)
+const attestationView = (step) => ({
+    freelancer: step.full_name,
+    client_name: step.client_name,
+    status: step.status,
+    answered: step.status !== STEP_STATUS.SUBMITTED,
+});
 
 // Removes steps (soft delete) with their documents. Returns the stored file names to delete after the commit
 const dropSteps = async (client, stepIds) => {
@@ -434,14 +482,41 @@ const onboardingModule = {
         }
     },
 
-    // "Identity verification" (DigiLocker), job seekers and recruiters. There is no face match.
-    // TODO: connect DigiLocker. Until then the step passes automatically in
-    // development (provider "dev_stub") and is refused in production. Aadhaar numbers are never sent to or
-    // stored by this server: DigiLocker returns the verified details itself
+    // "Identity verification", job seekers and recruiters: a photo of the front of their Aadhaar card
+    // ("aadhaar_front") and the name as printed on it ("aadhaar_name"), read by Digio (config/digio.js). It must be an
+    // Aadhaar card and the name on it must be the typed name; then the step is verified (provider "digio").
+    // The account's own name is not compared. There is no face match.
+    // The image stays in memory and goes only to Digio: nothing from the card (image, number, name, date of birth)
+    // is saved or logged. Without DIGIO_* keys the step passes at once in development (provider "dev_stub") and is
+    // refused in production
     async verifyIdentity(request, res) {
         const userId = request.loginUser.id;
         try {
-            if (process.env.NODE_ENV === "production") {
+            let provider = "dev_stub";
+            if (digio.isReady()) {
+                const file = request.file;
+                if (!file) {
+                    return middleware.sendError(res, "rest_file_required");
+                }
+                const fileType = common.fileTypeOf(file);
+                if (!fileType || !IDENTITY.TYPES.includes(fileType)) {
+                    return middleware.sendError(res, "rest_file_type_not_allowed", { allowed_types: IDENTITY.TYPES });
+                }
+
+                // Checked before the paid call (read only); checked again below with the row locked
+                const [user, steps] = await Promise.all([loadUser(db, userId), loadSteps(db, userId)]);
+                const notAllowed = checkStepAllowed(user, steps, "identity");
+                if (notAllowed) {
+                    return middleware.sendError(res, notAllowed);
+                }
+
+                // Outside the transaction: Digio may take seconds, the user's row is not kept locked meanwhile
+                const result = await digio.checkAadhaar({ buffer: file.buffer, fileType, typedName: request.body.aadhaar_name });
+                if (result.errorKey) {
+                    return middleware.sendError(res, result.errorKey);
+                }
+                provider = IDENTITY.PROVIDER;
+            } else if (process.env.NODE_ENV === "production") {
                 return middleware.sendError(res, "rest_identity_unavailable");
             }
 
@@ -450,7 +525,7 @@ const onboardingModule = {
                 if (notAllowed) {
                     return notAllowed;
                 }
-                await saveStep(client, userId, "identity", { status: STEP_STATUS.VERIFIED, provider: "dev_stub" });
+                await saveStep(client, userId, "identity", { status: STEP_STATUS.VERIFIED, provider });
             });
 
             if (errorKey) {
@@ -462,12 +537,14 @@ const onboardingModule = {
         }
     },
 
-    // Freelancer "Client attestation": the client is emailed to confirm the work (the user in CC).
-    // TODO: send that email once the email templates are set up
+    // Freelancer "Client attestation": saved as submitted (the user can go on), and the client is emailed a link to
+    // answer yes / no (answerClientAttestation). Saving it again (another client) emails the new client; the old link
+    // stops working. Limited per account (CLIENT_ATTESTATION.PER_ACCOUNT) in the route, as each save sends an email
     async saveClientAttestation(request, res) {
         const userId = request.loginUser.id;
         const { client_name, client_email } = request.body;
         try {
+            let freelancer = "";
             const errorKey = await inUserTransaction(userId, async (client, user, steps) => {
                 const notAllowed = checkStepAllowed(user, steps, "client_attestation");
                 if (notAllowed) {
@@ -478,14 +555,62 @@ const onboardingModule = {
                     return "rest_client_email_own";
                 }
                 await saveStep(client, userId, "client_attestation", { client_name, client_email });
+                freelancer = user.full_name;
             });
 
             if (errorKey) {
                 return middleware.sendError(res, errorKey);
             }
+            mail.sendEmailLater({
+                to: client_email,
+                template: "client_attestation",
+                data: { clientName: client_name, freelancer, token: attestationToken(userId, client_email) },
+            });
             return middleware.sendSuccess(res, "rest_onboarding_saved", await buildStatus(userId));
         } catch (error) {
             return middleware.sendServerError(res, "onboardingModule.saveClientAttestation", error);
+        }
+    },
+
+    // The client's page (public, opened from the email): who named them, and whether they answered already
+    async getClientAttestation(request, res) {
+        try {
+            const step = await loadAttestationStep(request.body.token);
+            if (!step) {
+                return middleware.sendError(res, "rest_attestation_link_invalid");
+            }
+            return middleware.sendSuccess(res, "rest_keywords_success", attestationView(step));
+        } catch (error) {
+            return middleware.sendServerError(res, "onboardingModule.getClientAttestation", error);
+        }
+    },
+
+    // The client answers (public): yes → the step is verified, no → rejected (the freelancer names another client
+    // before Submit; after Submit the team sees it in the document check). One answer per link
+    async answerClientAttestation(request, res) {
+        const { token, answer } = request.body;
+        try {
+            const step = await loadAttestationStep(token);
+            if (!step) {
+                return middleware.sendError(res, "rest_attestation_link_invalid");
+            }
+            const status = answer === "yes" ? STEP_STATUS.VERIFIED : STEP_STATUS.REJECTED;
+            // Only a waiting step, and only for the client this link was sent to
+            const result = await db.query(
+                `UPDATE verification_steps SET status = $2
+                 WHERE id = $1 AND status = $3 AND client_email = $4 AND is_deleted = 0 RETURNING status`,
+                [step.id, status, STEP_STATUS.SUBMITTED, step.client_email],
+            );
+            if (!result.rows[0]) {
+                return middleware.sendError(res, "rest_attestation_answered", attestationView(step));
+            }
+            return middleware.sendSuccess(
+                res,
+                answer === "yes" ? "rest_attestation_confirmed" : "rest_attestation_declined",
+                attestationView({ ...step, status }),
+            );
+        } catch (error) {
+            return middleware.sendServerError(res, "onboardingModule.answerClientAttestation", error);
         }
     },
 

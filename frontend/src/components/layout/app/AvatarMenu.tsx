@@ -5,6 +5,7 @@ import { ROUTES } from '@/constants/routes';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { useMe } from '@/features/app/hooks';
 import { logout } from '@/features/auth/actions';
+import { FEATURES } from '@/constants/features';
 
 /** Round avatar in the top bar that opens the account menu. */
 export function AvatarMenu() {
@@ -46,10 +47,10 @@ export function AvatarMenu() {
         </div>
         {item(ROUTES.edit, 'Edit profile', 'edit')}
         {item(ROUTES.verification, 'Verification', 'shield')}
-        {item(ROUTES.invite, 'Invite a friend', 'user')}
+        {FEATURES.invite && item(ROUTES.invite, 'Invite a friend', 'user')}
         {cand && item(ROUTES.resumes, 'Resumes', 'file')}
-        {cand && item(ROUTES.blocks, 'Hide and block', 'eyeoff')}
-        {item(ROUTES.account, 'Settings', 'gear')}
+        {cand && FEATURES.hideAndBlock && item(ROUTES.blocks, 'Hide and block', 'eyeoff')}
+        {item(ROUTES.account, 'Settings', 'sliders')}
         {item(ROUTES.manage, 'Manage account', 'user')}
         {item(ROUTES.warnings, 'Warnings and suspension', 'flag')}
         {item(ROUTES.help, 'Help center', 'help')}

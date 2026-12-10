@@ -121,6 +121,18 @@ const cityIn = (text) => {
     return match ? CITIES.find((c) => c.toLowerCase() === match[1].toLowerCase().replace(/\s+/g, " ")) : null;
 };
 
+// Indian states, union territories and the country: part of an address line ("Ahmedabad, Gujarat, India"), never
+// a headline. Without this, "Gujarat" was taken as a job seeker's headline and shown as the card's title
+const PLACES = ["India", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat",
+    "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur",
+    "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Orissa", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana",
+    "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
+    "Dadra and Nagar Haveli and Daman and Diu", "Daman and Diu", "Delhi", "NCR", "Jammu and Kashmir", "Ladakh",
+    "Lakshadweep", "Puducherry", "Pondicherry"];
+const PLACE_RE = new RegExp(`^(${PLACES.map((p) => p.replace(/ /g, "\\s+")).join("|")})(\\s*[-–]?\\s*\\d{6})?$`, "i");
+// A whole part that is only a place: a city, a state / union territory or "India" (optionally with a PIN code)
+const isPlace = (text) => PLACE_RE.test(text.trim()) || cityIn(text) === text.trim();
+
 // ----- Dates -----
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
@@ -177,7 +189,7 @@ const header = (lines, accountName) => {
             if (isSentence(line) || line.toLowerCase() === name.line.toLowerCase()) {
                 continue;
             }
-            const part = partsOf(line).find((p) => !CONTACT_RE.test(p) && !/\d/.test(p) && !cityIn(p) && p.length >= 2 && p.length <= 60);
+            const part = partsOf(line).find((p) => !CONTACT_RE.test(p) && !/\d/.test(p) && !cityIn(p) && !isPlace(p) && p.length >= 2 && p.length <= 60);
             if (part) {
                 headline = part;
                 break;

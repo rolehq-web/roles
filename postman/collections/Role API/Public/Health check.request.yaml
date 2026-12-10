@@ -1,0 +1,6 @@
+$kind: http-request
+description: |-
+  Answered before the api-key check and the database: { status, uptime_seconds }.
+method: GET
+url: '{{base_url}}/health'
+order: 1000

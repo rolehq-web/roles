@@ -8,7 +8,7 @@ const CARD = constant.JOB_CARD_LIMITS;
 
 // Guest job listing (query string). All filters are optional and combine with AND:
 // search (title / company / location contains), location (contains), company (exact name), job_type,
-// exclude_job_type, work_mode, salary_min / salary_max (₹ per year: jobs whose range reaches into it),
+// exclude_job_type, work_mode, sector (constant.JOB_SECTORS), salary_min / salary_max (₹ per year: jobs whose range reaches into it),
 // ids (comma-separated job ids: the visitor's saved / applied jobs), sort (new / salary)
 const years = Joi.number().integer().min(0).max(constant.MAX_EXPERIENCE_YEARS);
 
@@ -20,6 +20,7 @@ const listJobsSchema = Joi.object({
   job_type: Joi.string().valid(...constant.JOB_TYPES),
   exclude_job_type: Joi.string().valid(...constant.JOB_TYPES),
   work_mode: Joi.string().valid(...constant.WORK_MODES),
+  sector: Joi.string().valid(...Object.keys(constant.JOB_SECTORS)),
   salary_min: Joi.number().integer().min(0).max(MAX_SALARY),
   salary_max: Joi.number().integer().min(0).max(MAX_SALARY),
   // Years of experience the job seeker has: jobs whose range reaches into this one

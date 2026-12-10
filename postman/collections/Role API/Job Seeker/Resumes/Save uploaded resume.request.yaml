@@ -1,0 +1,25 @@
+$kind: http-request
+description: |-
+  Put Cloudinary's public_id, version and signature here.
+method: POST
+url: '{{base_url}}/api/v1/resumes'
+order: 3000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "public_id": "resumes/1/abc123",
+      "version": 1700000000,
+      "signature": "0123456789abcdef0123456789abcdef01234567",
+      "file_name": "Rahul-Sharma.pdf",
+      "name": "Design resume",
+      "tags": "Product Design, Figma"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

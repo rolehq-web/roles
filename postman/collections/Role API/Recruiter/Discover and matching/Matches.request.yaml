@@ -1,0 +1,15 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/api/v1/matching/matches'
+order: 8000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('code 1', () => pm.expect(body.code).to.eql(1));
+      const list = (body.data && body.data.matches) || [];
+      if (list.length && list[0].id != null) {
+        pm.collectionVariables.set('match_id', String(list[0].id));
+        console.log('match_id =', list[0].id);
+      }

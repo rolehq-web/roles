@@ -4,7 +4,7 @@
 //   npm run mail:test -- verify                       checks the SMTP login (SMTP_* in .env), sends nothing
 //   npm run mail:test -- send you@example.com         sends one sample of every email to that address
 //   npm run mail:test -- send you@example.com otp     only one template (otp, password_changed, email_changed,
-//                                                     account_deleted, message)
+//                                                     account_deleted, client_attestation, message)
 import "dotenv/config";
 import fs from "fs";
 import path from "path";
@@ -19,6 +19,7 @@ const SAMPLES = [
     ["password_changed", "password-changed", { name: "Rahul Sharma" }],
     ["email_changed", "email-changed", { name: "Rahul Sharma", newEmail: "rahul.new@example.com" }],
     ["account_deleted", "account-deleted", { name: "Rahul Sharma" }],
+    ["client_attestation", "client-attestation", { clientName: "Priya Mehta", freelancer: "Rahul Sharma", token: "sample-token" }],
     ["message", "message", {
         subject: "Welcome to rôle.",
         title: "You're in",

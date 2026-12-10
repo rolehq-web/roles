@@ -11,8 +11,9 @@ import { errMsg } from '@/services/api-client';
 import { splitDescription } from '@/features/matching/lib/cards';
 import { expText, JOB_TYPE, payText } from '@/features/jobs/lib/job-utils';
 import type { Profile } from '@/constants/demo-data';
-import { useApp, findProfile, deckOf, isCompany, NOBODY } from '@/store/app-store';
-import { MY_RECRUITER_CREDITS, repTier } from '../lib/reputation';
+import { useApp, findProfile, deckOf, isCompany, NOBODY, creditsResetText } from '@/store/app-store';
+import { companyKey, repTier } from '../lib/reputation';
+import { useMyRecruiterCredits } from '../lib/my-credits';
 import { RequestActions } from '@/features/profile/components/ProfileParts';
 import type { ModalProps } from '@/components/modals/ModalRoot';
 
@@ -33,6 +34,7 @@ const Ledger = ({ a, b }: { a: string; b: string }) => (
 
 export function RulesModal() {
   const role = useRole();
+  const recCredits = useMyRecruiterCredits();
   if (role === 'candidate')
     return (
       <>
@@ -43,7 +45,7 @@ export function RulesModal() {
         <div className="lbl">What you get</div>
         <p>10 free Credits every week. Browsing and rejecting cost nothing. A request costs 1 Credit.</p>
         <div className="lbl">When your week resets</div>
-        <p>Your week runs 7 days from the day you signed up. Yours resets on Mon 26 Oct, 3:40 PM. The app always shows you the time.</p>
+        <p>Your week starts every Monday at 00:00 (India time). Yours resets on {creditsResetText()}.</p>
         <div className="lbl">Expiry</div>
         <p>Your free Credits expire when your week ends. Nothing rolls over.</p>
         <div className="lbl">When you run out</div>
@@ -53,7 +55,7 @@ export function RulesModal() {
         <GotIt />
       </>
     );
-  const here = repTier(MY_RECRUITER_CREDITS).i;
+  const here = repTier(recCredits).i;
   return (
     <>
       <h2>
@@ -102,9 +104,13 @@ export function RulesModal() {
 export function BadgeModal({ arg }: ModalProps) {
   const role = useRole();
   const c = useApp((s) => findProfile(s, String(arg ?? '')) || NOBODY);
-  const n = COMPANY_CREDITS[c.id] ?? 0;
+  // a job card from the backend: the badge of the company that posted it
+  const card = c.live?.card;
+  const company = card?.kind === 'job' ? card.job.company_name : c.name;
+  const key = (card?.kind === 'job' ? companyKey(company) : c.id) ?? '';
+  const n = COMPANY_CREDITS[key] ?? 0;
   const t = repTier(n);
-  const b = COMPANY_CREDIT_BREAKDOWN[c.id] || [1, 0, 0, 0, 0, 0, 0, 0, 0];
+  const b = COMPANY_CREDIT_BREAKDOWN[key] || (n ? [1, 0, 0, 0, 0, 0, 0, 0, 0] : [0, 0, 0, 0, 0, 0, 0, 0, 0]);
   const rows: Array<[string, number, number]> = [
     ['Company profile completed', b[0], 5],
     ['Replied within 24 hours', b[1], 2],
@@ -121,7 +127,7 @@ export function BadgeModal({ arg }: ModalProps) {
   return (
     <>
       <h2>
-        {c.name} · <em>{t.name}</em>
+        {company} · <em>{t.name}</em>
       </h2>
       <div className="ss">The badge follows the live Credit balance. Bad behaviour lowers it.</div>
       <div className="ccard">
@@ -132,6 +138,7 @@ export function BadgeModal({ arg }: ModalProps) {
         <div className="big mt8">{n}</div>
       </div>
       <div className="lbl">Where these Credits came from</div>
+      {!shown.length && <p className="muted">No Credits yet. Every new company starts as a Newcomer and earns Credits by replying on time.</p>}
       {shown.map(([label, count, each]) => {
         const v = count * each;
         return (

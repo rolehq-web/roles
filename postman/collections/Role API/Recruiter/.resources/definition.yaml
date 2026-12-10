@@ -1,0 +1,10 @@
+$kind: collection
+name: 'Recruiter'
+order: 3000
+description: |-
+  Logged in as a recruiter (role employer). Run Public > Auth > Log in recruiter first.
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{employer_token}}'

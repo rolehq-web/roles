@@ -1,0 +1,14 @@
+$kind: http-request
+description: |-
+  code 3 when the job is not listed.
+method: GET
+url: '{{base_url}}/api/v1/jobs/guest/:id'
+order: 3000
+pathVariables:
+  - key: id
+    value: '{{job_id}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

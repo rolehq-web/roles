@@ -1,27 +1,29 @@
 'use client';
 import { useMemo } from 'react';
-import { ME } from '@/constants/demo-data';
 import { initials } from '@/lib/utils';
 import { useSession } from '@/store/session-store';
 import { useApp, deckOf, findProfile } from '@/store/app-store';
 
-/** The logged-in user's name and initials (real account name when we have it). */
+/** The logged-in user's name and initials, from the account (nothing made up while it loads). */
 export function useMe() {
   const role = useSession((s) => s.role);
   const user = useSession((s) => s.user);
-  const demo = ME[role];
-  const name = user?.full_name || demo.name;
-  return { role, name, ini: user?.full_name ? initials(user.full_name) : demo.ini, line: demo.line, menu: demo.menu, invite: demo.invite };
+  const name = user?.full_name || '';
+  return { role, name, ini: name ? initials(name) : '', menu: role === 'candidate' ? 'Job seeker' : 'Recruiter', invite: user ? 'u' + user.id : '' };
 }
 
-/** Cards still to swipe on Discover. */
-export function useDeck() {
+/** Cards still to swipe on Discover (`all` = without the Filters pop-up's picks). */
+export function useDeck(all = false) {
   const role = useSession((s) => s.role);
   const seen = useApp((s) => s.seen);
   const people = useApp((s) => s.people);
   const companies = useApp((s) => s.companies);
   const deck = useApp((s) => s.live.deck);
-  return useMemo(() => deckOf(useApp.getState(), role), [role, seen, people, companies, deck]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the Filters pop-up narrows the deck
+  const filt = useApp((s) => s.filt);
+  const fadd = useApp((s) => s.fadd);
+  const sal = useApp((s) => s.sal);
+  return useMemo(() => deckOf(useApp.getState(), role, all), [role, all, seen, people, companies, deck, filt, fadd, sal]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 export function useProfile(id: string | null | undefined) {

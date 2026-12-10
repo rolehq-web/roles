@@ -22,9 +22,9 @@ resumeRoutes.post("/upload-signature", uploadLimit, candidates, middleware.valid
 // Upload, step 2: Cloudinary's answer → checked and saved. It becomes the default
 resumeRoutes.post("/", uploadLimit, candidates, middleware.validateJoi(saveResumeSchema), resumeController.saveUploadedResume);
 
-resumeRoutes.put("/:id/default", candidates, resumeController.makeDefault);
+resumeRoutes.put("/:id/default", candidates, middleware.writeRateLimiter, resumeController.makeDefault);
 
-resumeRoutes.delete("/:id", candidates, resumeController.deleteResume);
+resumeRoutes.delete("/:id", candidates, middleware.writeRateLimiter, resumeController.deleteResume);
 
 // Open: a Cloudinary link that works for a few minutes (url null while the file is still on this server)
 resumeRoutes.get("/:id/link", candidates, resumeController.resumeLink);

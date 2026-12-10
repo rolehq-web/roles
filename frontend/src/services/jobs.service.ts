@@ -11,6 +11,8 @@ export interface ListJobsQuery {
   job_type?: ApiJob['job_type'];
   exclude_job_type?: ApiJob['job_type'];
   work_mode?: ApiJob['work_mode'];
+  /** media_creative / marketing / finance / technology (features/discover/lib/sector.ts SECTOR_KEY). */
+  sector?: string;
   salary_min?: number;
   salary_max?: number;
   /** Years of experience the job seeker has: jobs whose range reaches into it (jobs that don't state it are left out). */
@@ -56,6 +58,17 @@ export const jobsService = {
   /** Total, cities for the location filter, and companies with their open jobs. */
   facets: () => api<JobFacets>('GET', '/jobs/guest/facets'),
   get: (id: number) => api<{ job: ApiJob }>('GET', `/jobs/guest/${id}`),
-  apply: (id: number) => api<{ application: { id: number; job_id: number; status: string; applied_at: string } } & StepData>('POST', `/jobs/${id}/apply`),
+  /** Not verified → code 0 with the step to open. Card not published yet → code 0, profile_required + the step (build_profile). */
+  apply: (id: number) =>
+    api<{ application: { id: number; job_id: number; status: string; applied_at: string } } & StepData & { profile_required?: boolean }>('POST', `/jobs/${id}/apply`),
   create: (body: CreateJobBody) => api<{ job: ApiJob } & StepData & { job_listings?: number }>('POST', '/jobs', body),
+  /** Job seekers: their saved jobs and their applications (the same on every device). */
+  saved: () => api<{ saved: Array<{ job_id: number; saved_at: string }> }>('GET', '/jobs/saved'),
+  applications: () => api<{ applications: Array<{ job_id: number; status: string; applied_at: string }> }>('GET', '/jobs/applications'),
+  save: (id: number) => api<{ job_id: number; saved: boolean }>('PUT', `/jobs/${id}/save`),
+  unsave: (id: number) => api<{ job_id: number; saved: boolean }>('DELETE', `/jobs/${id}/save`),
+  /** Recruiters: edit one of their open jobs (the same body as posting). */
+  update: (id: number, body: CreateJobBody) => api<{ job: ApiJob }>('PUT', `/jobs/${id}`, body),
+  /** Recruiters: delete one of their jobs (requests still waiting on it are declined). */
+  remove: (id: number) => api<{ job_id: number; deleted: boolean }>('DELETE', `/jobs/${id}`),
 };

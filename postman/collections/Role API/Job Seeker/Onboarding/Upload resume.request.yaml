@@ -1,0 +1,19 @@
+$kind: http-request
+method: POST
+url: '{{base_url}}/api/v1/onboarding/documents/:step'
+order: 9000
+pathVariables:
+  - key: step
+    value: 'resume'
+body:
+  type: formdata
+  content:
+    - key: files
+      type: file
+      src: ''
+      description: '1 file(s), PDF / DOC / DOCX, 5 MB: choose the file(s)'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

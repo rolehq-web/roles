@@ -1,0 +1,38 @@
+$kind: http-request
+method: PUT
+url: '{{base_url}}/api/v1/jobs/:id'
+order: 3000
+pathVariables:
+  - key: id
+    value: '{{my_job_id}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "title": "Senior Product Designer",
+      "company_name": "Studio Meraki",
+      "location": "Mumbai",
+      "job_type": "full_time",
+      "work_mode": "hybrid",
+      "salary_min": 600000,
+      "salary_max": 1200000,
+      "experience_min": 1,
+      "experience_max": 4,
+      "description": "Design the app screens and the design system with the product team.",
+      "company_industry": "Brand and digital agency",
+      "team_size": 24,
+      "skills": [
+        "Figma",
+        "Product Design"
+      ],
+      "strengths": "Small team, real ownership",
+      "growth_areas": "Fast pace, changing priorities"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

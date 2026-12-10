@@ -1,0 +1,20 @@
+$kind: http-request
+description: |-
+  full_time | freelancer | intern
+method: POST
+url: '{{base_url}}/api/v1/onboarding/candidate-type'
+order: 3000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "candidate_type": "full_time"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/ui/Loader';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ROUTES } from '@/constants/routes';
@@ -96,7 +97,7 @@ function LiveAttachment({ m }: { m: Msg }) {
       {img ? (
         <button className="attimg" onClick={() => void openChatFile(m)} aria-label={'Open ' + m.file?.name}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {src ? <img src={src} alt={m.file?.name} /> : <span className="muted">Loading image…</span>}
+          {src ? <img src={src} alt={m.file?.name} /> : <Loader variant="inline" label="Loading image…" />}
         </button>
       ) : (
         <button className="attf" onClick={() => void openChatFile(m)}>

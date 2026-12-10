@@ -54,9 +54,13 @@ app.use(middleware.extractHeaderLanguage);
 
 app.use("/uploads", express.static("uploads"));
 
+// Every API request from one IP, before the api-key and token checks reach the database (constant.RATE_LIMITS.API_PER_IP)
+app.use(middleware.rateLimiter(constant.RATE_LIMITS.API_PER_IP.max, constant.RATE_LIMITS.API_PER_IP.minutes));
 app.use(middleware.checkApi);
 app.use(middleware.decryption);
 app.use(middleware.tokenMiddleware);
+// Every API of a logged-in account (constant.RATE_LIMITS.API), on top of each route's own limit
+app.use(middleware.apiRateLimiter);
 
 // API Routes
 app.use("/api/v1/auth/", authRoutes);

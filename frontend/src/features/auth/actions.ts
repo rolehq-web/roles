@@ -20,6 +20,7 @@ export async function afterAuth(d: AuthData, welcome: [string, string]) {
   if (j.code === 1 && j.data) useSession.getState().setStatus(j.data);
   navigate(routeFor(j.code === 1 ? j.data : d));
   toast(welcome[0], welcome[1]);
+  void useJobs.getState().loadPersonal();
   useJobs.getState().takePendingApply();
 }
 

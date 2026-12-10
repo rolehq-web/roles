@@ -1,6 +1,7 @@
 'use client';
-import { openModal, toast } from '@/store/ui-store';
+import { openModal } from '@/store/ui-store';
 import { SupportChatBox } from '@/components/shared/SupportChatBox';
+import { FEATURES } from '@/constants/features';
 
 export function Help() {
   return (
@@ -15,14 +16,16 @@ export function Help() {
         <div className="warn mt12">
           <b>A freelancer advance is a private deal.</b> rôle. holds no money and does not guarantee the work. If you pay an advance, you do so at your own risk.
         </div>
-        <div className="vrow mt16">
-          <div>
-            <div className="t">Live chat</div>
-            <div className="s">Our team works Monday to Friday, 9am to 7pm. You will hear back within 24 hours of a working day.</div>
+        {FEATURES.supportChat && (
+          <div className="vrow mt16">
+            <div>
+              <div className="t">Live chat</div>
+              <div className="s">Our team works Monday to Friday, 9am to 7pm. You will hear back within 24 hours of a working day.</div>
+            </div>
+            <span className="badge clay">9am to 7pm</span>
           </div>
-          <span className="badge clay">9am to 7pm</span>
-        </div>
-        <div className="vrow">
+        )}
+        <div className={FEATURES.supportChat ? 'vrow' : 'vrow mt16'}>
           <div>
             <div className="t">Email</div>
             <div className="s">yashvi@rolehq.co</div>
@@ -33,15 +36,15 @@ export function Help() {
             <div className="t">Appeals</div>
             <div className="s">Appeal a verification result, a suspension, a deletion or a Credit loss here. We answer within 2 to 5 business days.</div>
           </div>
-          <button className="mini" onClick={() => toast('The appeal form opens here.')}>
-            Appeal
-          </button>
+          <a className="mini" href="mailto:yashvi@rolehq.co?subject=Appeal">
+            Email an appeal
+          </a>
         </div>
         <button className="btn line mt8" onClick={() => openModal('report')}>
           Report an account
         </button>
       </div>
-      <SupportChatBox />
+      {FEATURES.supportChat && <SupportChatBox />}
     </>
   );
 }

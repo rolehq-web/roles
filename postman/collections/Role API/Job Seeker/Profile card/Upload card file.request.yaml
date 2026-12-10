@@ -1,0 +1,22 @@
+$kind: http-request
+method: POST
+url: '{{base_url}}/api/v1/profile/files'
+order: 3000
+body:
+  type: formdata
+  content:
+    - key: file
+      type: file
+      src: ''
+      description: 'PDF / JPG / PNG / DOC / DOCX, 10 MB'
+    - key: purpose
+      type: text
+      value: 'proof'
+      description: 'proof | project'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('code 1', () => pm.expect(body.code).to.eql(1));
+      if (body.data && body.data.file) pm.collectionVariables.set('profile_file_id', String(body.data.file.id));

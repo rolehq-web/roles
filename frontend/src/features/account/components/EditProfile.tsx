@@ -1,31 +1,41 @@
 'use client';
+import { Loader } from '@/components/ui/Loader';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ROUTES } from '@/constants/routes';
 import { Icon } from '@/components/ui/Icon';
-import { Field, SelectField, TextAreaField } from '@/components/ui/Field';
 import { useRole } from '@/store/session-store';
-import { toast } from '@/store/ui-store';
 import { useApp } from '@/store/app-store';
 import { useMe } from '@/features/app/hooks';
+import { useMatchingSync } from '@/features/matching/hooks';
 import { SeekerProfileEditor } from '@/features/profile/components/SeekerProfileEditor';
+import { accountService } from '@/services/account.service';
+import { errMsg } from '@/services/api-client';
+import type { CompanyInfo, CompanyStepStatus } from '@/types/api';
 
-function Entry({ t, s, verified }: { t: string; s: string; verified: boolean }) {
+const STATUS: Record<CompanyStepStatus, { text: string; cls: string }> = {
+  verified: { text: 'Verified', cls: 'badge ok' },
+  submitted: { text: 'Being checked', cls: 'badge clay' },
+  rejected: { text: 'Rejected', cls: 'badge' },
+};
+
+const BUSINESS: Record<string, string> = { opc: 'One Person Company', pvt_ltd: 'Private Limited', llp: 'LLP' };
+
+/** One line of the company: what it is, and the state of its check (or a link to do it). */
+function Entry({ t, s, status }: { t: string; s: string; status: CompanyStepStatus | null }) {
   return (
     <div className="vrow" style={{ marginBottom: 10 }}>
       <div>
         <div className="t">{t}</div>
         <div className="s">{s}</div>
       </div>
-      {verified ? (
-        <span className="badge ok">
-          <Icon name="check" size={13} />
-          Verified
+      {status ? (
+        <span className={STATUS[status].cls}>
+          {status === 'verified' && <Icon name="check" size={13} />}
+          {STATUS[status].text}
         </span>
       ) : (
-        <button className="mini" onClick={() => toast('Proof upload is simulated')}>
-          Add proof
-        </button>
+        <span className="badge">Not done</span>
       )}
     </div>
   );
@@ -37,83 +47,54 @@ const Label = ({ children, first }: { children: string; first?: boolean }) => (
   </div>
 );
 
-function SaveClose() {
+/** The recruiter's real open jobs. Edit opens Post a job with the job filled in (saved with PUT /jobs/:id). */
+function RoleList() {
   const router = useRouter();
-  return (
-    <button
-      className="btn clay mt20"
-      onClick={() => {
-        toast('Profile saved');
-        router.push(ROUTES.account);
-      }}
-    >
-      Save and close
-    </button>
-  );
-}
-
-/** The company's open rôles, each editable in place. */
-function RoleEditor() {
   const roles = useApp((s) => s.roles);
+  const roleIds = useApp((s) => s.live.roleIds);
+  const loaded = useApp((s) => s.live.loaded.employer);
   const set = useApp((s) => s.set);
-  const [open, setOpen] = useState<Record<number, boolean>>({});
-  const fields: Array<[number, string, string, boolean]> = [
-    [0, 'Rôle title', 'Product Designer', false],
-    [1, 'Details: type, place, hours', 'Full-time · Mumbai · Hybrid', false],
-    [2, 'Pay', '₹12–16 LPA', false],
-    [3, 'What the rôle covers', 'Describe the work, day to day.', true],
-    [4, 'What is expected', 'Skills, years of experience, working style.', true],
-  ];
   const btn = { color: 'var(--text)', borderColor: 'var(--line)' };
+  const jobs = roleIds.map((id, i) => ({ id, i, row: roles[i] })).filter((j) => j.row);
   return (
     <>
-      {roles.map((r, i) =>
-        open[i] ? (
-          <div key={i} className="card" style={{ padding: '18px 22px', marginBottom: 12 }}>
-            {fields.map(([k, label, ph, ta]) => {
-              const onChange = (e: { target: { value: string } }) => set((d) => void (d.roles[i][k] = e.target.value));
-              return ta ? (
-                <TextAreaField key={k} label={<span style={{ color: 'var(--text-2)' }}>{label}</span>} style={{ marginBottom: 12 }} placeholder={ph} value={r[k]} onChange={onChange} />
-              ) : (
-                <Field key={k} label={<span style={{ color: 'var(--text-2)' }}>{label}</span>} style={{ marginBottom: 12 }} placeholder={ph} value={r[k]} onChange={onChange} />
-              );
-            })}
+      {!loaded && <Loader label="Loading your jobs…" />}
+      {loaded && !jobs.length && (
+        <p className="sub" style={{ fontSize: 13.5 }}>
+          No open rôles yet.
+        </p>
+      )}
+      {jobs.map(({ id, i, row }) => (
+        <div key={id} className="card" style={{ padding: '16px 22px', marginBottom: 12 }}>
+          <div className="row" style={{ gap: 12 }}>
+            <div className="grow">
+              <div style={{ fontWeight: 600, fontSize: 16 }}>{row[0]}</div>
+              <div className="sub" style={{ fontSize: 13.5 }}>
+                {row[1]} · {row[2]}
+              </div>
+            </div>
             <button
-              className="btn clay sm"
+              className="btn line sm"
+              style={btn}
               onClick={() => {
-                setOpen((o) => ({ ...o, [i]: false }));
-                toast('Rôle saved.', 'Candidates see the update right away. You can edit it again anytime.');
+                set((d) => void (d.editJob = i));
+                router.push(ROUTES.postJob);
               }}
             >
-              Save rôle
+              Edit
             </button>
           </div>
-        ) : (
-          <div key={i} className="card" style={{ padding: '16px 22px', marginBottom: 12 }}>
-            <div className="row" style={{ gap: 12 }}>
-              <div className="grow">
-                <div style={{ fontWeight: 600, fontSize: 16 }}>{r[0]}</div>
-                <div className="sub" style={{ fontSize: 13.5 }}>
-                  {r[1]} · {r[2]}
-                </div>
-              </div>
-              <button className="btn line sm" style={btn} onClick={() => setOpen((o) => ({ ...o, [i]: true }))}>
-                Edit
-              </button>
-            </div>
-          </div>
-        ),
-      )}
+        </div>
+      ))}
       <button
         className="btn line sm mt8"
         onClick={() => {
-          const i = roles.length;
-          set((d) => void d.roles.push(['', '', '', '', '']));
-          setOpen((o) => ({ ...o, [i]: true }));
+          set((d) => void (d.editJob = null));
+          router.push(ROUTES.postJob);
         }}
       >
         <Icon name="plus" size={16} />
-        Add a rôle
+        Post a job
       </button>
     </>
   );
@@ -121,38 +102,73 @@ function RoleEditor() {
 
 function RecruiterEdit() {
   const me = useMe();
+  const router = useRouter();
+  useMatchingSync(); // the recruiter's open jobs
+  const [company, setCompany] = useState<CompanyInfo | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let gone = false;
+    void accountService.company().then((j) => {
+      if (gone) return;
+      if (j.code === 1 && j.data) setCompany(j.data.company);
+      else setErr(errMsg(j));
+    });
+    return () => {
+      gone = true;
+    };
+  }, []);
+
+  const c = company;
+  const founder = c?.company_type === 'founder';
+  const about = [c?.industry, c?.team_size ? c.team_size + (c.team_size === 1 ? ' person' : ' people') : null].filter(Boolean).join(' · ');
   return (
     <div className="wrap" style={{ maxWidth: 1000 }}>
-      <div className="note">Changing company details pauses the Verified tag until we re-check them.</div>
+      <div className="note">Job seekers see your company from your verification and your job posts. To change the name, what the company does or the team size, edit a job.</div>
       <div className="cols c-eq mt24" style={{ alignItems: 'start' }}>
         <div>
           <Label first>Company</Label>
-          <Entry t="Studio Meraki" s="Brand and digital agency · 24 people" verified />
-          <Entry t="Registration" s="CIN on file" verified />
-          <Entry t="Domain" s="merakistudio.in" verified />
+          {err && <p className="sub">{err}</p>}
+          {!c && !err && <Loader label="Loading your company…" />}
+          {c && (
+            <>
+              <Entry
+                t={c.name || 'No company name yet'}
+                s={about || (c.name ? 'Add what the company does and its size on a job' : 'Post a job to add it')}
+                status={c.verification_status === 'verified' ? 'verified' : c.verification_status === 'pending' ? 'submitted' : null}
+              />
+              <Entry
+                t="Registration"
+                s={c.registration ? (c.registration.business_type ? BUSINESS[c.registration.business_type] : 'Company document') + ' on file' : 'Not uploaded yet'}
+                status={c.registration?.status ?? null}
+              />
+              {(founder || c.domain) && <Entry t="Domain" s={c.domain?.domain || 'Not added yet'} status={c.domain?.status ?? null} />}
+              {(founder || c.work_email) && <Entry t="Work email" s={c.work_email ? 'Confirmed with a code' : 'Not added yet'} status={c.work_email?.status ?? null} />}
+            </>
+          )}
           <Label>Open rôles</Label>
           <p className="sub" style={{ marginBottom: 12, fontSize: 13.5 }}>
-            Write the details and description for each rôle. Candidates read them in a pop-up on your profile.
+            Candidates read each rôle in a pop-up on your profile.
           </p>
-          <RoleEditor />
+          <RoleList />
         </div>
         <div>
           <div className="panel">
             <div className="lbl">Your profile</div>
-            <Field className="mt12" label="Name" defaultValue={me.name} autoComplete="name" />
-            <Field label="Rôle" defaultValue="Founder · Studio Meraki" />
-            <TextAreaField label="About the company" defaultValue="Small studio with direct client contact for every designer." />
-            <SelectField label="Number of employees" options={['1 to 10', '11 to 50', '51 to 200', '201 to 500', '500+']} defaultValue="11 to 50" />
-            <div className="fld">
-              <label>Time since incorporation</label>
-              <div className="row" style={{ gap: 10 }}>
-                <input type="number" min={0} defaultValue={3} aria-label="Years" style={{ flex: 1 }} />
-                <span style={{ color: 'var(--on-ink-3)' }}>years</span>
-                <input type="number" min={0} max={11} defaultValue={4} aria-label="Months" style={{ flex: 1 }} />
-                <span style={{ color: 'var(--on-ink-3)' }}>months</span>
+            <div className="vrow mt12" style={{ marginBottom: 10 }}>
+              <div>
+                <div className="t">{me.name}</div>
+                <div className="s">{founder ? 'Founder' : 'Recruiter'}{c?.name ? ' · ' + c.name : ''}</div>
               </div>
             </div>
-            <SaveClose />
+            <p className="sub" style={{ fontSize: 13.5 }}>
+              Your name comes from your account. Verification steps that are not done yet can be finished from Account → Verification.
+            </p>
+            <button className="btn line sm mt12" onClick={() => router.push(ROUTES.verification)}>
+              Open verification
+            </button>
+            <button className="btn clay mt20" onClick={() => router.push(ROUTES.account)}>
+              Close
+            </button>
           </div>
         </div>
       </div>

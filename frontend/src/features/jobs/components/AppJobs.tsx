@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/ui/Loader';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ROUTES } from '@/constants/routes';
@@ -38,8 +39,9 @@ function SeekerJobs() {
 /** Recruiter: their open rôles with applicants, edit and delete. */
 function RecruiterJobs() {
   const router = useRouter();
-  useMatchingSync(); // the recruiter's real open jobs (and the requests on each)
+  const loaded = useMatchingSync(); // the recruiter's real open jobs (and the requests on each)
   const roles = useApp((s) => s.roles);
+  const roleIds = useApp((s) => s.live.roleIds);
   const req = useApp((s) => s.req.employer);
   const set = useApp((s) => s.set);
   const del = useApp((s) => s.deleteRole);
@@ -48,7 +50,7 @@ function RecruiterJobs() {
     <div className="wrap" style={{ maxWidth: 900 }}>
       <div className="row" style={{ marginBottom: 18 }}>
         <p className="sub grow" style={{ margin: 0 }}>
-          {roles.length} open rôle{roles.length === 1 ? '' : 's'}. Job seekers see these in Jobs and on your company profile.
+          {loaded ? roles.length + ' open rôle' + (roles.length === 1 ? '' : 's') + '. Job seekers see these in Jobs and on your company profile.' : 'Your open rôles'}
         </p>
         <button
           className="btn clay sm"
@@ -61,7 +63,8 @@ function RecruiterJobs() {
           Post a job
         </button>
       </div>
-      {roles.map((r, i) => {
+      {!loaded && <Loader label="Loading your jobs…" />}
+      {loaded && roles.map((r, i) => {
         const n = req.filter((x) => x.job === i).length;
         return (
           <div key={i} className="card" style={{ padding: '18px 22px', marginBottom: 12 }}>
@@ -101,7 +104,7 @@ function RecruiterJobs() {
               >
                 Edit
               </button>
-              {i >= ROLES_BASE && (
+              {(roleIds[i] != null || i >= ROLES_BASE) && (
                 <button className="btn line sm" style={{ ...btn, color: '#c2463e' }} onClick={() => confirm('Delete "' + r[0] + '"?') && del(i)}>
                   Delete
                 </button>

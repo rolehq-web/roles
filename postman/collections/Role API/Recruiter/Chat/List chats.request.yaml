@@ -1,0 +1,15 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/api/v1/chats'
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('code 1', () => pm.expect(body.code).to.eql(1));
+      const list = (body.data && body.data.chats) || [];
+      if (list.length && list[0].match_id != null) {
+        pm.collectionVariables.set('match_id', String(list[0].match_id));
+        console.log('match_id =', list[0].match_id);
+      }

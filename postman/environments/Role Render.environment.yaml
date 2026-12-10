@@ -1,0 +1,42 @@
+name: 'Role Render'
+values:
+  - key: base_url
+    value: 'https://my-api.onrender.com'
+    enabled: true
+    type: default
+  - key: api_key
+    value: ''
+    enabled: true
+    type: secret
+    description: API_KEY from backend/.env (never commit it)
+  - key: lang
+    value: en
+    enabled: true
+    type: default
+    description: en | hi | gu
+  - key: candidate_email
+    value: jobseeker@example.com
+    enabled: true
+    type: default
+  - key: candidate_password
+    value: Demo@12345
+    enabled: true
+    type: default
+  - key: employer_email
+    value: recruiter@example.com
+    enabled: true
+    type: default
+  - key: employer_password
+    value: Demo@12345
+    enabled: true
+    type: default
+  - key: candidate_token
+    value: ''
+    enabled: true
+    type: secret
+    description: Set by Log in job seeker
+  - key: employer_token
+    value: ''
+    enabled: true
+    type: secret
+    description: Set by Log in recruiter

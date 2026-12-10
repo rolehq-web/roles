@@ -1,0 +1,11 @@
+$kind: http-request
+description: |-
+  { build: { status, message, can_retry }, can_auto_build, profile }
+method: GET
+url: '{{base_url}}/api/v1/profile/me'
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

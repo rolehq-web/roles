@@ -1,0 +1,12 @@
+$kind: http-request
+method: DELETE
+url: '{{base_url}}/api/v1/jobs/:id/save'
+order: 5000
+pathVariables:
+  - key: id
+    value: '{{job_id}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

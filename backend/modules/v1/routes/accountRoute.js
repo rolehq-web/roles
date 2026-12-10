@@ -15,7 +15,11 @@ const accountLimit = middleware.rateLimiter(RATE_LIMITS.ACCOUNT.max, RATE_LIMITS
 
 // ---------- Settings (Account page): ghost mode, verification, card and resumes ----------
 accountRoutes.get("/settings", anyRole, accountController.getSettings);
-accountRoutes.put("/ghost-mode", anyRole, middleware.validateJoi(ghostModeSchema), accountController.setGhostMode);
+accountRoutes.put("/ghost-mode", anyRole, middleware.writeRateLimiter, middleware.validateJoi(ghostModeSchema), accountController.setGhostMode);
+// Recruiters: Credits and warning level; job seekers: warning level (Account → Warnings, the Credits pill)
+accountRoutes.get("/standing", anyRole, accountController.getStanding);
+// Recruiters: their company (Account → Edit profile), from their jobs and verification steps
+accountRoutes.get("/company", middleware.allowedRoles(ROLES.EMPLOYER), accountController.getCompany);
 
 // ---------- Change email: code to the new address, then code + current password ----------
 accountRoutes.post("/email/send-code", accountLimit, anyRole, middleware.validateJoi(emailSendCodeSchema), accountController.sendEmailCode);

@@ -1,7 +1,8 @@
 /* Turns backend jobs into what the job cards and filters show. */
-import type { ApiJob } from '@/types/api';
+import type { ApiJob, JobFacets } from '@/types/api';
 import type { ListJobsQuery } from '@/services/jobs.service';
 import { fmtAgo, initials } from '@/lib/utils';
+import { SECTOR_KEY, type Sector } from '@/features/discover/lib/sector';
 
 export interface Job {
   key: string;
@@ -35,7 +36,7 @@ export interface Job {
 }
 
 export const JOB_TYPE: Record<ApiJob['job_type'], string> = { full_time: 'Full-time', part_time: 'Part-time', freelance: 'Freelance', internship: 'Internship' };
-const WORK_MODE: Record<string, string> = { onsite: 'Onsite', remote: 'Remote', hybrid: 'Hybrid' };
+export const WORK_MODE: Record<string, string> = { onsite: 'Onsite', remote: 'Remote', hybrid: 'Hybrid' };
 const COLORS = ['#B46D39', '#5B6B4E', '#3E5C76', '#8A4F7D', '#6B5B3E', '#2F6F6A'];
 
 /** "Mumbai, India", or just "Remote" for a remote-only listing. */
@@ -165,6 +166,8 @@ export interface JobFilters {
   cat?: string;
   /** Work mode label ("Remote"). */
   mode?: string;
+  /** Sector label ("Marketing"), from the Filters pop-up. */
+  sector?: string;
   tag?: string | null;
   co?: string | null;
   saved?: boolean;
@@ -205,6 +208,7 @@ export function toQuery(
   if (F.loc) q.location = F.loc;
   if (F.co) q.company = F.co;
   if (F.mode) q.work_mode = F.mode.toLowerCase() as ApiJob['work_mode'];
+  if (F.sector && F.sector in SECTOR_KEY) q.sector = SECTOR_KEY[F.sector as Sector];
   if (F.tag && ['blue', 'msme', 'div'].includes(F.tag)) return null;
   if (F.tag === 'white') {
     if (type === 'internship') return null;
@@ -231,6 +235,31 @@ export function toQuery(
     q.ids = ids.slice(0, 100).map(idOf).join(',');
   }
   return q;
+}
+
+/** A filter choice and how many listed jobs have it. */
+export interface FacetOption {
+  label: string;
+  jobs: number;
+}
+
+const SECTOR_OF_KEY = Object.fromEntries(Object.entries(SECTOR_KEY).map(([label, key]) => [key, label])) as Record<string, string>;
+
+/**
+ * The choices of the jobs filters, from the listed jobs (GET /jobs/guest/facets): only what has jobs, most first.
+ * Until the facets load (or on an older backend) the lists are empty and the boxes offer every value.
+ */
+export function facetOptions(f: JobFacets | null) {
+  const lpa = Number(f?.salary_max) || 0;
+  return {
+    types: (f?.job_types || []).filter((x) => JOB_TYPE[x.value]).map((x) => ({ label: JOB_TYPE[x.value], jobs: x.jobs })),
+    modes: (f?.work_modes || []).filter((x) => WORK_MODE[x.value]).map((x) => ({ label: WORK_MODE[x.value], jobs: x.jobs })),
+    sectors: (f?.sectors || []).filter((x) => SECTOR_OF_KEY[x.value]).map((x) => ({ label: SECTOR_OF_KEY[x.value], jobs: x.jobs })),
+    cities: f?.cities?.length ? f.cities.map((x) => ({ label: x.value, jobs: x.jobs })) : (f?.locations || []).map((label) => ({ label, jobs: 0 })),
+    /** Highest salary any job states, in lakh per year (rounded up), or null. */
+    salaryMax: lpa ? Math.ceil(lpa / 100000) : null,
+    experienceMax: f?.experience_max ?? null,
+  };
 }
 
 /** Job categories on the home page and their filter tag. */

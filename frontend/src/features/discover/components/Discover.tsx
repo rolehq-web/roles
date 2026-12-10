@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/ui/Loader';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -6,23 +7,24 @@ import { ROUTES } from '@/constants/routes';
 import { Icon, CoinIcon } from '@/components/ui/Icon';
 import { useSession } from '@/store/session-store';
 import { openModal, toast, useUi } from '@/store/ui-store';
-import { useApp, sendOk, findProfile, setHiringFor, creditsResetText, toastPostJobFirst } from '@/store/app-store';
+import { useApp, deckOf, sendOk, findProfile, setHiringFor, creditsResetText, toastPostJobFirst } from '@/store/app-store';
 import { useMatchingSync } from '@/features/matching/hooks';
 import { useDeck } from '@/features/app/hooks';
 import { SwipeCard } from '@/features/app/components/SwipeCard';
-import { MY_RECRUITER_CREDITS } from '@/features/app/lib/reputation';
+import { useMyRecruiterCredits } from '@/features/app/lib/my-credits';
 import { founderLimits } from '@/features/onboarding/actions';
-import { countSwipe, swipesToday } from '../lib/swipe-limit';
+import { VerificationInfoButton } from '@/features/onboarding/components/VerificationBanner';
 import { registerDecide } from '../lib/deck-bus';
 import { replayClass, useCardDrag, useDeckGestures, useFitDeck } from '../hooks/useCardDrag';
 import { DeckTable, PokerPile } from './DeckTable';
 
-/** Founder banner: swipes left today at this verification stage. */
+/** Founder banner: swipes left today at this verification stage (today's swipes are counted on the server). */
 function FounderBanner() {
   const status = useSession((s) => s.status);
+  const used = useApp((s) => s.live.swipesToday);
   const lim = founderLimits(status);
   if (!lim || lim.swipes == null) return null;
-  const left = Math.max(0, lim.swipes - swipesToday());
+  const left = Math.max(0, lim.swipes - (used ?? 0));
   return (
     <Link className="flban" href={ROUTES.founder}>
       <Icon name="shield" size={14} /> Founder · Stage {lim.stage} · <b>{left} of {lim.swipes}</b> swipes left today · Continue verification →
@@ -78,9 +80,12 @@ export function Discover() {
   const canRequest = useApp((s) => s.live.canRequest);
   const hasJobs = useApp((s) => s.live.roleIds.length > 0);
   const credits = useApp((s) => s.credits);
+  const recCredits = useMyRecruiterCredits();
   const idx = useApp((s) => s.idx[role]);
   const L = useDeck();
   const x = L.length ? L[idx % L.length] : undefined;
+  // cards the Filters pop-up hides
+  const unfiltered = useApp((s) => deckOf(s, role, true).length);
   const card = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
 
@@ -94,12 +99,14 @@ export function Discover() {
       // A recruiter without an open job browses: a request needs one of their jobs
       if (dir === 'right' && x.browse) return toastPostJobFirst();
       const lim = founderLimits(useSession.getState().status);
-      if (lim && lim.swipes != null) {
-        if (swipesToday() >= lim.swipes) {
+      // a quick check before asking; the server counts the day's swipes and refuses past the limit either way
+      const used = useApp.getState().live.swipesToday;
+      if (lim && lim.swipes != null && used != null) {
+        if (used >= lim.swipes) {
           toast('Daily swipe limit reached.', 'Stage ' + lim.stage + ' allows ' + lim.swipes + ' swipes a day. Finish Stage ' + (lim.stage + 1) + ' to unlock more.');
           return;
         }
-        countSwipe();
+        useApp.getState().set((d) => void (d.live.swipesToday = used + 1));
       }
       if (dir === 'right' && cand && !useApp.getState().live.canRequest) {
         toast('Publish your profile card first.', 'Recruiters read your card before they answer. Open Edit profile and press Save.');
@@ -158,8 +165,17 @@ export function Discover() {
     <DeckTable>
       <FounderBanner />
       <div
-        className={cand ? 'dchips clk' : 'dchips'}
-        {...(cand ? { role: 'button', tabIndex: 0, title: 'Set a daily Credit limit', onClick: () => openModal('climit') } : {})}
+        className="dchips clk"
+        role="button"
+        tabIndex={0}
+        title={cand ? 'Set a daily Credit limit' : 'How Credits work'}
+        onClick={() => openModal(cand ? 'climit' : 'rules')}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openModal(cand ? 'climit' : 'rules');
+          }
+        }}
       >
         <CoinIcon size={26} />
         <div className="dct">
@@ -171,11 +187,12 @@ export function Discover() {
             </>
           ) : (
             <>
-              <b>{MY_RECRUITER_CREDITS} Credits</b>
+              <b>{recCredits} Credits</b>
               <span>Your live reputation score</span>
             </>
           )}
         </div>
+        <VerificationInfoButton />
       </div>
       {!cand && <HiringFor />}
       {!cand && loaded && !hasJobs && x && (
@@ -193,7 +210,22 @@ export function Discover() {
         {!x ? (
           !loaded ? (
             <div className="dempty">
-              <div className="nm">Loading your deck…</div>
+              <Loader label="Loading your deck…" />
+            </div>
+          ) : unfiltered > 0 ? (
+            <div className="dempty">
+              <div className="nm">No card matches your filters.</div>
+              <p>
+                {unfiltered} {unfiltered === 1 ? 'card is' : 'cards are'} hidden by the filters you picked.
+              </p>
+              <div className="row" style={{ gap: 10, justifyContent: 'center' }}>
+                <button className="btn clay" onClick={() => openModal('filters')}>
+                  Change filters
+                </button>
+                <button className="btn line" onClick={() => useApp.getState().resetFilters()}>
+                  Clear filters
+                </button>
+              </div>
             </div>
           ) : !cand && !hasJobs ? (
             <div className="dempty">

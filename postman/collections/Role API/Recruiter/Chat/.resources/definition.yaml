@@ -1,0 +1,5 @@
+$kind: collection
+name: 'Chat'
+order: 4000
+description: |-
+  One thread per match (:id = match id).

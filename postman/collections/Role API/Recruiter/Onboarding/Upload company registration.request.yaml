@@ -1,0 +1,23 @@
+$kind: http-request
+method: POST
+url: '{{base_url}}/api/v1/onboarding/documents/:step'
+order: 3000
+pathVariables:
+  - key: step
+    value: 'company_registration'
+body:
+  type: formdata
+  content:
+    - key: files
+      type: file
+      src: ''
+      description: 'PDF / JPG / PNG, 10 MB: opc 1 file, pvt_ltd / llp 2 files'
+    - key: business_type
+      type: text
+      value: 'pvt_ltd'
+      description: 'opc | pvt_ltd | llp (registered company only)'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

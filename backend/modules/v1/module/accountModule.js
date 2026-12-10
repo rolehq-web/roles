@@ -111,6 +111,49 @@ const accountModule = {
         }
     },
 
+    // Recruiters: their company as job seekers see it (Account → Edit profile). Nothing is stored for it: the name,
+    // industry and team size come from their newest job (open ones first), the registration and domain from their
+    // verification steps. A step's status: submitted (being checked), verified, rejected
+    async getCompany(request, res) {
+        const userId = request.loginUser.id;
+        try {
+            const [userRow, jobRow, stepRows] = await Promise.all([
+                db.query("SELECT company_type, verification_status FROM users WHERE id = $1 AND is_deleted = 0", [userId]),
+                db.query(
+                    `SELECT company_name, company_industry, team_size FROM jobs
+                     WHERE employer_id = $1 AND is_deleted = 0
+                     ORDER BY is_active DESC, created_at DESC LIMIT 1`,
+                    [userId],
+                ),
+                db.query(
+                    `SELECT step_key, status, business_type, domain FROM verification_steps
+                     WHERE user_id = $1 AND is_deleted = 0 AND step_key IN ('company_registration', 'domain', 'work_email')`,
+                    [userId],
+                ),
+            ]);
+            const user = userRow.rows[0];
+            const job = jobRow.rows[0];
+            const steps = Object.fromEntries(stepRows.rows.map((row) => [row.step_key, row]));
+
+            return middleware.sendSuccess(res, "rest_keywords_success", {
+                company: {
+                    name: job?.company_name ?? null,
+                    industry: job?.company_industry || null,
+                    team_size: job?.team_size ?? null,
+                    company_type: user.company_type,
+                    registration: steps.company_registration
+                        ? { status: steps.company_registration.status, business_type: steps.company_registration.business_type }
+                        : null,
+                    domain: steps.domain ? { status: steps.domain.status, domain: steps.domain.domain } : null,
+                    work_email: steps.work_email ? { status: steps.work_email.status } : null,
+                    verification_status: user.verification_status,
+                },
+            });
+        } catch (error) {
+            return middleware.sendServerError(res, "accountModule.getCompany", error);
+        }
+    },
+
     // Ghost mode on / off. Job seekers: hidden from every deck. Recruiters: not hiring right now
     async setGhostMode(request, res) {
         const userId = request.loginUser.id;
@@ -269,6 +312,7 @@ const accountModule = {
                     [userId],
                 );
                 await client.query("DELETE FROM job_applications WHERE candidate_id = $1", [userId]);
+                await client.query("DELETE FROM saved_jobs WHERE candidate_id = $1", [userId]);
                 await client.query("UPDATE profile_files SET is_deleted = 1 WHERE user_id = $1 AND is_deleted = 0", [userId]);
                 // Matching and chat: the other side keeps a closed, read-only chat without this user's messages
                 await client.query(

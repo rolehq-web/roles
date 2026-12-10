@@ -1,0 +1,14 @@
+$kind: http-request
+description: |-
+  Not verified → rest_verification_required. Card not published yet → rest_apply_profile_required (data.profile_required). Again → rest_already_applied.
+method: POST
+url: '{{base_url}}/api/v1/jobs/:id/apply'
+order: 1000
+pathVariables:
+  - key: id
+    value: '{{job_id}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

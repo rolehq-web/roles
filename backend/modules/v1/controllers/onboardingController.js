@@ -22,6 +22,15 @@ const onboardingController = {
         return onboardingModule.saveClientAttestation(request, res);
     },
 
+    // Public (the client's emailed link): only the cleaned token / answer go to the module
+    async getClientAttestation(request, res) {
+        return onboardingModule.getClientAttestation({ body: { token: request.body.token } }, res);
+    },
+
+    async answerClientAttestation(request, res) {
+        return onboardingModule.answerClientAttestation({ body: { token: request.body.token, answer: request.body.answer } }, res);
+    },
+
     async verifyDomain(request, res) {
         return onboardingModule.verifyDomain(request, res);
     },

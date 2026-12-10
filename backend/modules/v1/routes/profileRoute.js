@@ -27,6 +27,6 @@ profileRoutes.post("/files", uploadLimit, candidates, singleFileUpload, middlewa
 profileRoutes.get("/files/:id", middleware.allowedRoles(ROLES.CANDIDATE, ROLES.EMPLOYER), profileController.openFile);
 
 // "Save and start discovering": save + publish; the first save takes the job seeker into the app
-profileRoutes.put("/", candidates, middleware.validateJoi(saveProfileSchema), profileController.saveProfile);
+profileRoutes.put("/", candidates, middleware.writeRateLimiter, middleware.validateJoi(saveProfileSchema), profileController.saveProfile);
 
 export default profileRoutes;

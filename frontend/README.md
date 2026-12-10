@@ -24,7 +24,7 @@ src/
 │   ├── dashboard/            the app: discover, jobs, requests, matches, chat, account… (logged in)
 │   └── api/v1/[...path]/     proxy to the backend
 ├── components/
-│   ├── ui/                   small reusable pieces: Icon, Avatar, Badge, Field, Segmented, Dialog, Toaster
+│   ├── ui/                   small reusable pieces: Icon, Avatar, Badge, Field, Segmented, Dialog, Toaster, Loader (use it wherever data comes from the backend)
 │   ├── layout/               Shell, PublicNav, PublicFooter, Providers, RequireAuth, app/ (Sidebar, Topbar…)
 │   ├── modals/               ModalRoot + registry (which component draws each pop-up)
 │   └── shared/               used by several features: Pagination, SupportChatBox, ToastButton

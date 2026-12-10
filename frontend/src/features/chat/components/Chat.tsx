@@ -1,15 +1,18 @@
 'use client';
+import { Loader } from '@/components/ui/Loader';
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { ROUTES } from '@/constants/routes';
 import { Icon } from '@/components/ui/Icon';
 import { Avatar } from '@/components/ui/Avatar';
-import { repTier, MY_RECRUITER_CREDITS } from '@/features/app/lib/reputation';
+import { repTier } from '@/features/app/lib/reputation';
+import { useMyRecruiterCredits } from '@/features/app/lib/my-credits';
 import { useRole } from '@/store/session-store';
 import { openModal, toast } from '@/store/ui-store';
 import { useApp, anyHired, findProfile, isClosedChat, openProfile, syncChats, loadChat, loadOlderChat, pollChat, sendChatFile } from '@/store/app-store';
 import { useMatchingSync } from '@/features/matching/hooks';
 import { lastPreview, Message } from './Messages';
+import { FEATURES } from '@/constants/features';
 
 const ATTACH_ACCEPT: Record<string, string> = { Photo: 'image/*', File: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip' };
 
@@ -29,11 +32,11 @@ function ChatItem({ id, on }: { id: string; on: boolean }) {
   if (!p) return null;
 
   const longPressOpen = () => {
-    if (closed) {
+    if (closed && !live) {
       openModal('delchat', id);
       return true;
     }
-    if (role === 'employer') {
+    if (role === 'employer' && FEATURES.notes) {
       openModal('cmenu', id);
       return true;
     }
@@ -122,7 +125,7 @@ function ChatItem({ id, on }: { id: string; on: boolean }) {
           </div>
           {live && live.unread > 0 && !on && <span className="unread">{live.unread}</span>}
         </button>
-        {role === 'employer' && (
+        {role === 'employer' && FEATURES.notes && (
           <button className={hasNote ? 'cnote has' : 'cnote'} title={'Notes on ' + p.name} aria-label={'Notes on ' + p.name} onClick={() => openModal('notes', id)}>
             <Icon name="note" size={17} />
           </button>
@@ -241,7 +244,7 @@ function ThreadActions({ id }: { id: string }) {
   const ink = { color: 'var(--sand)', borderColor: 'var(--line-ink)' };
   // backend chats: hire / not selected / confirm rôle are not saved on the server yet, so only notes show
   if (live)
-    return role === 'employer' ? (
+    return role === 'employer' && FEATURES.notes ? (
       <button className="btn line sm" style={ink} onClick={() => openModal('notes', id)}>
         <Icon name="note" size={15} />
         Notes
@@ -295,10 +298,11 @@ function Prompt({ id }: { id: string }) {
   const hired = useApp((s) => !!s.hired[id]);
   const someoneHired = useApp((s) => anyHired(s));
   const conf = useApp((s) => s.conf);
+  const recCredits = useMyRecruiterCredits();
   if (closed || live) return null;
   if (role === 'employer') {
     if (hired) return null;
-    const t = repTier(MY_RECRUITER_CREDITS);
+    const t = repTier(recCredits);
     return (
       <div className="cprev">
         <span className="cdot" />
@@ -323,7 +327,7 @@ function Prompt({ id }: { id: string }) {
 export function Chat() {
   const router = useRouter();
   const role = useRole();
-  useMatchingSync();
+  const chatsLoaded = useMatchingSync();
   const sel = useApp((s) => s.chatSel[role]);
   const threads = useApp((s) => s.threads[role]);
   const sys = useApp((s) => s.sys[role]);
@@ -392,6 +396,7 @@ export function Chat() {
             <Icon name="pin" size={15} />
           </span>
         </button>
+        {!chatsLoaded && !ids.length && <Loader label="Loading your chats…" />}
         {ids.map((id) => (
           <ChatItem key={id} id={id} on={sel === id} />
         ))}
@@ -463,7 +468,7 @@ export function Chat() {
                   Load older messages
                 </button>
               )}
-              {liveChat && !liveChat.loaded && <div className="muted" style={{ alignSelf: 'center', fontSize: 13 }}>Loading messages…</div>}
+              {liveChat && !liveChat.loaded && <Loader label="Loading messages…" />}
               {liveChat?.loaded && !msgs!.length && (
                 <div className="auto">
                   <div className="al">You matched</div>
@@ -509,7 +514,7 @@ export function Chat() {
             <button className="btn line sm full mt16" onClick={() => openProfile(x!.id)}>
               View full profile
             </button>
-            {role === 'employer' && (
+            {role === 'employer' && FEATURES.notes && (
               <button className="btn line sm full mt12" onClick={() => openModal('notes', x!.id)}>
                 Private notes
               </button>

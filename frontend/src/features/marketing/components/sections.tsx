@@ -17,7 +17,6 @@ export function Hero() {
           <img className="logo" src="/assets/logo.svg" alt="rôle." />
         </h1>
         <p className="tagline">Where every connection starts with trust</p>
-        <p className="lpsub">A hiring app where every job seeker and every recruiter is verified before they can connect. No fake jobs, no fake profiles.</p>
       </div>
       <div style={{ width: '100%', maxWidth: 440, textAlign: 'left' }}>
         <div className="h-m" style={{ fontStyle: 'normal', fontWeight: 400, marginBottom: 16, textAlign: 'center' }}>

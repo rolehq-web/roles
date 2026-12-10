@@ -24,7 +24,7 @@ Base URL: `http://localhost:5020/api/v1`
 | `3` | No data found |
 | `-1` | Invalid / expired token or api-key (HTTP 401) → send user to login |
 
-Other HTTP statuses: `403` role not allowed, `429` too many requests, `404` unknown route, `500` server error.
+Other HTTP statuses: `403` role not allowed, `429` too many requests (`rest_too_many_requests`; every answer carries `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`. Limits: 3000 requests / 15 min per IP on every API, 1500 / 15 min per logged-in account, plus each route's own, e.g. apply 60, save / unsave 120, post / edit / delete a job 30, other writes 120 per account), `404` unknown route, `500` server error.
 
 Optional: body can be sent AES-encrypted as `text/plain` (KEY/IV from `.env`). Plain JSON also works.
 
@@ -178,8 +178,10 @@ Sets the new password, lifts the login lock and logs the user out on every devic
 | POST `/onboarding/candidate-type` | candidate | `{ "candidate_type": "full_time" }` (`full_time`/`freelancer`/`intern`) | Status |
 | POST `/onboarding/company-type` | employer | `{ "company_type": "registered_company" }` (or `founder`) | Status |
 | POST `/onboarding/documents/:step` | both | multipart: `files`, + `doc_type` or `business_type` | Status |
-| POST `/onboarding/identity` | both | – (DigiLocker; no face match) | Status |
-| POST `/onboarding/client-attestation` | candidate (freelancer) | `{ "client_name": "...", "client_email": "..." }` | Status |
+| POST `/onboarding/identity` | both | form-data `aadhaar_name` (name as printed on the card) + `aadhaar_front` (JPG / PNG of the Aadhaar card's front, ≤ 5 MB), checked by Digio; the card's name must be `aadhaar_name`. No face match | Status |
+| POST `/onboarding/client-attestation` | candidate (freelancer), 5 a day | `{ "client_name": "...", "client_email": "..." }` | Status. The client is emailed a link to `/attest?token=…` |
+| GET `/onboarding/client-attestation/answer` | public (the client) | `?token=` | `{ "freelancer", "client_name", "status", "answered" }`; bad / expired link → `rest_attestation_link_invalid` |
+| POST `/onboarding/client-attestation/answer` | public (the client) | `{ "token": "...", "answer": "yes" \| "no" }` | The same; the step becomes `verified` / `rejected`. Answered already → `code: 0`, `rest_attestation_answered` |
 | POST `/onboarding/domain` | employer (founder) | `{ "domain": "yourcompany.com" }` | Status |
 | POST `/onboarding/work-email/send-code` | employer | `{ "work_email": "a@yourcompany.com" }` | `{ "expires_in_seconds": 300, "resend_after_seconds": 60 }` |
 | POST `/onboarding/work-email/verify` | employer | `{ "work_email": "...", "otp": "123456" }` | Status |
@@ -213,11 +215,15 @@ Each change asks for the current password. Wrong passwords count towards the log
 | DELETE `/account` | `{ "password": "..." }` | – |
 | GET `/account/settings` | – | `{ "ghost_mode": false, "candidate_type": "full_time", "company_type": null, "verification": { "status": "pending", "due_at": "..." }, "profile": { "status": "published", "headline": "...", "city": "Pune" }, "resumes": { "count": 2, "default_name": "My CV" } }` (`profile` / `resumes` null for recruiters) |
 | PUT `/account/ghost-mode` | `{ "on": true }` | `{ "ghost_mode": true }` |
+| GET `/account/company` | recruiters only | `{ "company": { "name": "Studio Meraki", "industry": "Brand and digital agency", "team_size": 15, "company_type": "registered_company", "registration": { "status": "submitted", "business_type": "opc" }, "domain": null | { "status", "domain" }, "work_email": null | { "status" }, "verification_status": "pending" } }` |
 
 - The new email / number must not belong to another account (`rest_email_already_exists`,
   `rest_user_mobile_already_exists`) or be the current one (`rest_email_same`, `rest_mobile_same`).
 - Delete: logs out every device, removes the verification documents (files erased), steps, profile card and job
   applications, and closes the recruiter's jobs. The email and number can sign up again.
+- Company (recruiters, Account → Edit profile): nothing is stored for it. `name`, `industry`, `team_size` come from
+  their newest job (open ones first; `null` before the first job), `registration` / `domain` / `work_email` from their
+  verification steps (`status`: `submitted` = being checked, `verified`, `rejected`; `null` = not done).
 
 ---
 
@@ -231,6 +237,7 @@ Query (all optional, combined with AND): `page`, `limit` (max 50), `search` (tit
 `ids` (up to 100 comma-separated job ids, e.g. the visitor's saved jobs), `sort` (`new` default | `salary` highest first | `experience` least first).
 - `job_type` / `exclude_job_type`: `full_time` | `part_time` | `freelance` | `internship`
 - `work_mode`: `onsite` | `remote` | `hybrid`
+- `sector`: `media_creative` | `marketing` | `finance` | `technology`: the job's title, company industry or skills has one of the sector's words (`constant.JOB_SECTORS`; descriptions are not read). A job can be in more than one sector
 
 Response `data`:
 ```json
@@ -250,14 +257,22 @@ Response `data`:
 Answers are cached on the server for 30 s (posting a job clears the cache).
 
 ### GET `/jobs/guest/facets` (no token)
-What the filters and the companies page need, from every listed job (cached 30 s):
+What the filters and the companies page need, from every listed job (cached 30 s). The Filters pop-up of the jobs page builds its choices from it: only values that have jobs are listed, with their counts.
 ```json
 {
   "total": 150,
   "locations": ["Gurugram", "Mumbai"],
+  "cities": [{ "value": "Mumbai", "jobs": 120 }, { "value": "Gurugram", "jobs": 30 }],
+  "job_types": [{ "value": "full_time", "jobs": 140 }, { "value": "internship", "jobs": 10 }],
+  "work_modes": [{ "value": "onsite", "jobs": 100 }, { "value": "remote", "jobs": 50 }],
+  "sectors": [{ "value": "technology", "jobs": 120 }, { "value": "marketing", "jobs": 6 }],
+  "salary_max": 2400000,
+  "experience_max": 12,
   "companies": [{ "name": "Accenture", "jobs": 8, "job_types": ["full_time"], "cities": ["Gurugram"] }]
 }
 ```
+- `locations`: A to Z. `cities`, `job_types`, `work_modes`, `sectors`: most jobs first; a sector with no job is left out (`sector` keys as in GET `/jobs/guest`).
+- `salary_max` (₹ per year) / `experience_max` (years): the highest any job states, `null` when none does.
 
 ### GET `/jobs/guest/:id` (no token)
 Response `data`: `{ "job": { ...same fields } }`. Not found → `code: 3`.
@@ -269,6 +284,8 @@ Success `data`:
 { "application": { "id": 1, "job_id": 5, "status": "applied", "applied_at": "..." } }
 ```
 - Not verified → `code: 0`, `data: { "is_steps", "next_step", "current_step" }` → open verification screen.
+- Profile card not published yet (after Submit, still on `build_profile`) → `code: 0`, `rest_apply_profile_required`,
+  `data: { "profile_required": true, "is_steps", "next_step": "build_profile", "current_step" }` → open the build-profile screen.
 - Already applied → `code: 0`.
 
 ### POST `/jobs` (employer)
@@ -377,8 +394,9 @@ resume open up only then.
 
 | Method & URL | Body / query | Response `data` |
 |---|---|---|
-| GET `/matching/deck` | recruiters: `?job_id=` (optional) | `{ "cards": [card], "job_id": 166, "can_request": true }` best fit first |
-| POST `/matching/swipe` | `{ "job_id": 166, "candidate_id": 44 (recruiters), "action": "pass" \| "request" }` | `{ "passed": true }`, `{ "request": { "id", "expires_at", "days_left" } }` or `{ "match": match }` |
+| GET `/matching/deck` | recruiters: `?job_id=` (optional) | `{ "cards": [card], "job_id": 166, "can_request": true }` best fit first; job seekers also get `credits`; recruiters get `swipes_today` (founders in limited access, else `null`) |
+| POST `/matching/swipe` | `{ "job_id": 166, "candidate_id": 44 (recruiters), "action": "pass" \| "request" }` | `{ "passed": true }`, `{ "request": { "id", "expires_at", "days_left" } }` or `{ "match": match }`; job seekers' request / match answers also carry `credits`; founders in limited access get `swipes_today` (after this swipe) |
+| GET `/matching/credits` | job seekers | `{ "credits": { "plan": "free", "weekly": 10, "used": 3, "left": 7, "resets_at": "2026-12-13T18:30:00.000Z" } }` |
 | GET `/matching/requests` | `?box=received\|sent` | `{ "requests": [{ "id", "status", "created_at", "expires_at", "days_left", "card" }] }` |
 | POST `/matching/requests/:id/accept` | – | `{ "match": { "id", "matched_at", "card" } }` |
 | POST `/matching/requests/:id/decline` | – | `{ "declined": true }` |
@@ -391,6 +409,10 @@ resume open up only then.
 Job card: `{ "card_id": "job-166", "kind": "job", "job": {...}, "company_verified": false, "fit": { "score": 72, "parts": [{ "key", "label", "got", "max" }] }, "recruiter": null | { "full_name", "email", "phone" } }`.
 Job seeker card: `{ "card_id": "c44-j166", "kind": "candidate", "candidate_id": 44, "job": { "id", "title", "company_name" }, "fit", "person": { "headline", "city", "about", "skills", "experience", "education", "certifications", "projects", "strengths", "growth_areas", "experience_months", "verified" } }`, plus `full_name`, `email`, `phone`, `date_of_birth`, `gender`, `disability` after a match.
 Requests expire after 15 days.
+
+**Credits (job seekers, free plan):** each new request costs 1 Credit; 10 a week, reset every Monday 00:00 India time.
+Passes are free, and so is a match with a recruiter who asked first. None left → `POST /matching/swipe` answers
+`code: 0`, `message: rest_credits_used_up`, `data: { "credits": {...} }`.
 
 ---
 

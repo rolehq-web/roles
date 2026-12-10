@@ -1,0 +1,11 @@
+$kind: http-request
+description: |-
+  Every step done → build_profile. Locks verification. Error: { missing_steps }.
+method: POST
+url: '{{base_url}}/api/v1/onboarding/submit'
+order: 10000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

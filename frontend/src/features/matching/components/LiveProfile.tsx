@@ -13,6 +13,7 @@ import { profileService } from '@/services/profile.service';
 import { Stats, StrengthsGrowth, Tags } from '@/features/app/components/badges';
 import { FitBadge, PersonalDetails, ReportLine, RequestActions } from '@/features/profile/components/ProfileParts';
 import { certLine, eduLine, fmtRange } from '@/features/profile/lib/profile-format';
+import { FEATURES } from '@/constants/features';
 
 const Verified = ({ text = 'Verified' }: { text?: string }) => (
   <span className="badge ok">
@@ -102,7 +103,7 @@ function MatchedActions({ x }: { x: Profile }) {
           Open resume
         </button>
       )}
-      {role === 'employer' && (
+      {role === 'employer' && FEATURES.notes && (
         <button className="btn line" onClick={() => openModal('notes', x.id)}>
           <Icon name="note" size={15} />
           Notes

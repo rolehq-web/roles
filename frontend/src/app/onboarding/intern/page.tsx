@@ -11,7 +11,7 @@ export default function InternPage() {
       eyebrow="Intern"
       title={<em className="c">Intern</em>}
       steps={[
-        { k: 'i1', title: 'Identity match', sub: 'Through DigiLocker', btn: 'Start' },
+        { k: 'i1', title: 'Identity match', sub: 'With your Aadhaar card', btn: 'Start' },
         { k: 'i3', title: 'Resume', sub: 'Upload your resume', btn: 'Upload' },
       ]}
     />

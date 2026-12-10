@@ -1,0 +1,20 @@
+$kind: http-request
+method: POST
+url: '{{base_url}}/api/v1/onboarding/identity'
+order: 4000
+body:
+  type: formdata
+  content:
+    - key: aadhaar_name
+      type: text
+      value: 'Rahul Sharma'
+      description: 'name as printed on the card'
+    - key: aadhaar_front
+      type: file
+      src: ''
+      description: 'JPG / PNG of the card''s front, 5 MB'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

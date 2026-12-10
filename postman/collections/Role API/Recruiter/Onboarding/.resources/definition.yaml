@@ -1,0 +1,6 @@
+$kind: collection
+name: 'Onboarding'
+order: 1000
+description: |-
+  registered_company: company registration → identity → Submit.
+  founder: identity → company registration → domain → work email (may Enter app after any stage).

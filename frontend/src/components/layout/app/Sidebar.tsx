@@ -33,7 +33,6 @@ export function Sidebar() {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="logo" src="/assets/logo.svg" alt="rôle." />
       </Link>
-      <div className="sub-brand">Desktop mockup · Phase 1</div>
       {NAV[role].map(([group, items]) => (
         <div key={group} style={{ display: 'contents' }}>
           <div className="ng-t">{group}</div>

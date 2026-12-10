@@ -1,0 +1,25 @@
+$kind: http-request
+description: |-
+  Sign-up SMS code. One code every 60 s and 5 an hour per number. Refused if the number has an account.
+method: POST
+url: '{{base_url}}/api/v1/auth/send-otp'
+order: 3000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "country_code": "{{new_country_code}}",
+      "mobile_number": "{{new_mobile}}",
+      "purpose": "signup"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('code 1', () => pm.expect(body.code).to.eql(1));
+      // Not production: every code is 123456 and the answer carries data.demo_code
+      if (body.data && body.data.demo_code) pm.collectionVariables.set('sms_otp', String(body.data.demo_code));

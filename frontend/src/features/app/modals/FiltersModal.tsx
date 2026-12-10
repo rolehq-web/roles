@@ -1,17 +1,20 @@
 'use client';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
-import { FILTERS, FILTER_SEARCH, SALARY } from '@/constants/demo-data';
+import { SALARY, type Profile } from '@/constants/demo-data';
 import { useRole } from '@/store/session-store';
-import { closeModal, toast } from '@/store/ui-store';
+import { closeModal } from '@/store/ui-store';
 import { useApp } from '@/store/app-store';
+import { useDeck } from '@/features/app/hooks';
+import { textHas } from '@/features/discover/lib/sector';
+import { deckFacets, payCeiling, payFilterOn, pickKey, pickValue, type FacetGroup } from '@/features/discover/lib/deck-filter';
 import type { Role } from '@/types/api';
 
-const clampSal = (v: number) => Math.max(SALARY.lo, Math.min(SALARY.hi, Math.round(v / SALARY.step) * SALARY.step));
-const pct = (v: number) => ((v - SALARY.lo) / (SALARY.hi - SALARY.lo)) * 100;
+const clampSal = (v: number, hi: number) => Math.max(SALARY.lo, Math.min(hi, Math.round(v / SALARY.step) * SALARY.step));
+const pct = (v: number, hi: number) => ((Math.min(v, hi) - SALARY.lo) / (hi - SALARY.lo)) * 100;
 
-/** Two boxes joined by a two-handle slider; the maximum can be left open to negotiation. */
-function SalaryRange({ role }: { role: Role }) {
+/** Two boxes joined by a two-handle slider; the maximum can be left open. `hi` = the best-paid job in the deck. */
+function SalaryRange({ role, hi }: { role: Role; hi: number }) {
   const s = useApp((st) => st.sal[role]);
   const set = useApp((st) => st.set);
   const [typing, setTyping] = useState<{ min?: string; max?: string }>({});
@@ -21,7 +24,7 @@ function SalaryRange({ role }: { role: Role }) {
     setTyping((t) => ({ ...t, [k]: v }));
     const n = parseFloat(v.replace(/[^\d.]/g, ''));
     if (isNaN(n)) return;
-    const c = clampSal(n);
+    const c = clampSal(n, hi);
     upd((x) => {
       x[k] = c;
       if (!x.neg) {
@@ -30,12 +33,12 @@ function SalaryRange({ role }: { role: Role }) {
       }
     });
   };
-  const summary = s.neg ? `₹${s.min} LPA and up · maximum open to negotiation` : `₹${s.min} LPA to ₹${s.max} LPA`;
+  const summary = !payFilterOn(s) ? 'Any pay (jobs that don’t state it are shown too)' : s.neg ? `₹${s.min} LPA and up` : `₹${s.min} LPA to ₹${s.max} LPA`;
 
   return (
     <>
       <div className="lbl mt16">
-        {role === 'candidate' ? 'Pay range' : 'Salary range'}
+        Pay range
         <span className="lblm">₹ lakh per year</span>
       </div>
       <div className="salr">
@@ -49,37 +52,37 @@ function SalaryRange({ role }: { role: Role }) {
         </div>
         <div className={s.neg ? 'saltrack neg' : 'saltrack'}>
           <div className="salbar">
-            <i style={{ left: pct(s.min) + '%', right: (s.neg ? 0 : 100 - pct(s.max)) + '%' }} />
+            <i style={{ left: pct(s.min, hi) + '%', right: (s.neg ? 0 : 100 - pct(s.max, hi)) + '%' }} />
           </div>
           <input
             type="range"
             min={SALARY.lo}
-            max={SALARY.hi}
+            max={hi}
             step={SALARY.step}
-            value={s.min}
+            value={Math.min(s.min, hi)}
             aria-label="Minimum salary"
-            style={{ zIndex: s.min > SALARY.hi - 2 ? 3 : undefined }}
+            style={{ zIndex: s.min > hi - 2 ? 3 : undefined }}
             onChange={(e) => {
-              const v = clampSal(+e.target.value);
+              const v = clampSal(+e.target.value, hi);
               upd((x) => void (x.min = x.neg ? v : Math.min(v, x.max)));
             }}
           />
           <input
             type="range"
             min={SALARY.lo}
-            max={SALARY.hi}
+            max={hi}
             step={SALARY.step}
-            value={s.neg ? SALARY.hi : s.max}
+            value={s.neg ? hi : Math.min(s.max, hi)}
             aria-label="Maximum salary"
             disabled={s.neg}
             onChange={(e) => {
-              const v = clampSal(+e.target.value);
+              const v = clampSal(+e.target.value, hi);
               upd((x) => void (x.max = Math.max(v, x.min)));
             }}
           />
           <div className="salscale">
             <span>₹{SALARY.lo}</span>
-            <span>₹{SALARY.hi}+ LPA</span>
+            <span>₹{hi} LPA</span>
           </div>
         </div>
         <div className="salbox">
@@ -102,42 +105,57 @@ function SalaryRange({ role }: { role: Role }) {
       </div>
       <label className="salneg">
         <input type="checkbox" checked={s.neg} onChange={(e) => upd((x) => void (x.neg = e.target.checked))} />
-        Maximum is open to negotiation
+        No maximum
       </label>
       <div className="salsum">{summary}</div>
     </>
   );
 }
 
-/** One shared empty list: a new [] on every read makes React re-render forever. */
-const NO_FILTERS: string[] = [];
+/** Words for the sector search box, from the deck itself: job titles, industries and skills (jobs), or headlines,
+ *  past job titles and skills (job seekers). Each counted the way the filter finds it; most cards first. */
+function deckWords(cards: Profile[]): Array<[string, number]> {
+  const seen = new Map<string, string>();
+  for (const p of cards) {
+    const card = p.live?.card;
+    const words =
+      card?.kind === 'job'
+        ? [card.job.title, card.job.company_industry, ...(card.job.skills || [])]
+        : card?.kind === 'candidate'
+          ? [card.person.headline, ...card.person.experience.map((e) => e.title), ...card.person.skills]
+          : [];
+    for (const w of words) {
+      const v = (w || '').replace(/['"<>\|]/g, '').trim();
+      if (v.length >= 2 && v.length <= 40 && !seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v);
+    }
+  }
+  return [...seen.values()]
+    .map((w): [string, number] => [w, cards.filter((p) => textHas(p, w)).length])
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
 
-/** Search box under a filter group: adds a sector, profession or city that is not listed. */
-function FilterSearch({ role, gi }: { role: Role; gi: number }) {
+/** Search box of the Sector group: adds a skill, title or industry from the deck (or any word of 3+ letters). */
+function SectorSearch({ role, cards, have }: { role: Role; cards: Profile[]; have: string[] }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
-  const group = FILTERS[role][gi][0];
-  const added = useApp((s) => s.fadd[role][group]) ?? NO_FILTERS;
   const set = useApp((s) => s.set);
-  const city = group !== 'Sector';
-  const list = group === 'Sector' ? (role === 'employer' ? FILTER_SEARCH.professions : FILTER_SEARCH.sectors) : FILTER_SEARCH.cities;
-  const ph = city ? 'Search cities' : role === 'employer' ? 'Search professions' : 'Search more sectors';
-  const have = FILTERS[role][gi][1].concat(added).map((x) => x.replace(' (coming soon)', '').toLowerCase());
+  const words = useMemo(() => deckWords(cards), [cards]);
+  const ph = role === 'employer' ? 'Search skills or job titles' : 'Search skills, titles or industries';
+  const taken = have.map((x) => x.toLowerCase());
   const v = q.trim().toLowerCase();
-  const hits = v ? list.filter((x) => x.toLowerCase().indexOf(v) >= 0 && have.indexOf(x.toLowerCase()) < 0).slice(0, 6) : [];
-  const exact = list.some((x) => x.toLowerCase() === v) || have.indexOf(v) >= 0;
+  const hits = v ? words.filter(([w]) => w.toLowerCase().includes(v) && !taken.includes(w.toLowerCase())).slice(0, 6) : [];
+  const exact = words.some(([w]) => w.toLowerCase() === v) || taken.includes(v);
+  const typedCount = v.length > 2 ? cards.filter((p) => textHas(p, v)).length : 0;
 
   const add = (raw: string) => {
-    const val = raw.replace(/['"<>\\]/g, '').trim();
+    const val = raw.replace(/['"<>\\|]/g, '').trim();
     if (!val) return;
-    if (city && val !== 'Mumbai') {
-      toast('Only Mumbai is live for now.', val + ' is coming soon.');
-      return;
-    }
     set((d) => {
-      const a = (d.fadd[role][group] = d.fadd[role][group] || []);
-      if (FILTERS[role][gi][1].indexOf(val) < 0 && a.indexOf(val) < 0) a.push(val);
-      if (d.filt[role].indexOf(val) < 0) d.filt[role].push(val);
+      const a = (d.fadd[role].Sector = d.fadd[role].Sector || []);
+      if (!a.includes(val)) a.push(val);
+      const key = pickKey('Sector', val);
+      if (!d.filt[role].includes(key)) d.filt[role].push(key);
     });
     setQ('');
     setOpen(false);
@@ -156,95 +174,113 @@ function FilterSearch({ role, gi }: { role: Role; gi: number }) {
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Enter') return;
-          if (hits[0]) add(hits[0]);
-          else if (!exact && !city && v.length > 2) add(q);
+          if (hits[0]) add(hits[0][0]);
+          else if (!exact && v.length > 2) add(q);
         }}
         onBlur={() => setTimeout(() => setOpen(false), 180)}
       />
       <div className={open ? 'fres on' : 'fres'} onMouseDown={(e) => e.preventDefault()}>
-        {hits.map((x) => (
-          <button key={x} onClick={() => add(x)}>
-            {x}
-            {city && x !== 'Mumbai' && (
-              <>
-                {' '}
-                <i>coming soon</i>
-              </>
-            )}
+        {hits.map(([w, n]) => (
+          <button key={w} onClick={() => add(w)}>
+            {w} <i>{n}</i>
           </button>
         ))}
-        {!exact && !city && v.length > 2 && (
+        {!exact && v.length > 2 && (
           <button className="new" onClick={() => add(q)}>
-            Add “{q.trim()}”
+            Add “{q.trim()}” <i>{typedCount}</i>
           </button>
         )}
-        {!hits.length && (city || exact || v.length <= 2) && <div className="none">No matches. Try another word.</div>}
+        {!hits.length && (exact || v.length <= 2) && <div className="none">No matches. Try another word.</div>}
       </div>
     </div>
   );
 }
 
+/**
+ * Discover's Filters pop-up. Every choice comes from the cards in the deck, with how many cards it would show next
+ * to your other picks; a choice that would show none is greyed out. The pay range runs up to the best-paid job.
+ */
 export function FiltersModal() {
   const role = useRole();
+  const cand = role === 'candidate';
   const filt = useApp((s) => s.filt[role]);
   const fadd = useApp((s) => s.fadd[role]);
+  const sal = useApp((s) => s.sal[role]);
   const set = useApp((s) => s.set);
   const reset = useApp((s) => s.resetFilters);
-  const toggle = (c: string) => {
-    if (c.indexOf('coming soon') >= 0) {
-      toast('Only Mumbai is live for now.', 'More cities are coming soon.');
-      return;
-    }
+  // every card in the deck, and those that pass right now
+  const cards = useDeck(true);
+  const shown = useDeck().length;
+  const total = cards.length;
+  const groups: FacetGroup[] = useMemo(() => deckFacets(cards, role, filt, fadd, sal), [cards, role, filt, fadd, sal]);
+  const payTop = useMemo(() => (cand ? payCeiling(cards) : null), [cand, cards]);
+
+  const toggle = (key: string) =>
     set((d) => {
       const f = d.filt[role];
-      const i = f.indexOf(c);
+      const i = f.indexOf(key);
       if (i >= 0) f.splice(i, 1);
-      else f.push(c);
+      else f.push(key);
     });
-  };
+
   return (
     <>
       <h2>
-        Filter <em>{role === 'candidate' ? 'companies' : 'candidates'}</em>
+        Filter <em>{cand ? 'jobs' : 'job seekers'}</em>
       </h2>
-      <div className="ss">Pick what matters. Your deck narrows as you choose.</div>
+      <div className="ss">
+        {total
+          ? `Only what the ${total} ${total === 1 ? 'card' : 'cards'} in your deck have, with how many each choice shows.`
+          : 'Your deck is empty, so there is nothing to filter yet.'}
+      </div>
       {filt.length > 0 && (
         <>
           <div className="lbl">Selected</div>
           <div className="tags">
-            {filt.map((c) => (
-              <button key={c} className="chip on" onClick={() => toggle(c)}>
-                {c} <Icon name="x" size={13} />
+            {filt.map((k) => (
+              <button key={k} className="chip on" onClick={() => toggle(k)}>
+                {pickValue(k)} <Icon name="x" size={13} />
               </button>
             ))}
           </div>
         </>
       )}
-      <SalaryRange role={role} />
-      {FILTERS[role].map(([g, opts], gi) => {
-        const all = opts.concat((fadd[g] || []).filter((a) => opts.indexOf(a) < 0));
-        const searchable = g === 'Sector' || g === 'City' || g === 'City of work';
-        return (
-          <div key={g}>
-            <div className="row mt16" style={{ gap: 14, flexWrap: 'wrap' }}>
-              <div className="lbl" style={{ margin: 0 }}>
-                {g}
-              </div>
-              {searchable && <FilterSearch role={role} gi={gi} />}
+      {cand && payTop != null && <SalaryRange role={role} hi={payTop} />}
+      {cand && payTop == null && payFilterOn(sal) && (
+        <p className="muted" style={{ fontSize: 12.5, marginTop: 12 }}>
+          No job in your deck states its pay, so the pay range hides them all. Clear it to see them.
+        </p>
+      )}
+      {groups.map((g) => (
+        <div key={g.name}>
+          <div className="row mt16" style={{ gap: 14, flexWrap: 'wrap' }}>
+            <div className="lbl" style={{ margin: 0 }}>
+              {g.name}
             </div>
+            {g.search && total > 0 && <SectorSearch role={role} cards={cards} have={g.options.map((o) => o.value)} />}
+          </div>
+          {g.options.length > 0 && (
             <div className="tags mt8">
-              {all.map((c) => (
-                <button key={c} className={filt.indexOf(c) >= 0 ? 'chip on' : 'chip'} onClick={() => toggle(c)}>
-                  {c}
+              {g.options.map((o) => (
+                <button
+                  key={o.key}
+                  className={o.on ? 'chip on' : 'chip'}
+                  aria-pressed={o.on}
+                  disabled={!o.on && o.count === 0}
+                  title={!o.on && o.count === 0 ? 'No card would show with your other choices' : undefined}
+                  onClick={() => toggle(o.key)}
+                >
+                  {o.value}
+                  <span className="ccount">{o.count}</span>
                 </button>
               ))}
             </div>
-          </div>
-        );
-      })}
+          )}
+        </div>
+      ))}
       <div className="row mt24">
         <button className="btn clay grow" onClick={closeModal}>
-          Show {role === 'candidate' ? 4 : 5} matches
+          {shown === total ? `Show all ${total} ${total === 1 ? 'card' : 'cards'}` : shown ? `Show ${shown} of ${total} ${total === 1 ? 'card' : 'cards'}` : 'No card matches yet'}
         </button>
         <button className="btn line" onClick={reset}>
           Clear

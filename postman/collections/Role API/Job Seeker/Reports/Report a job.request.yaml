@@ -1,0 +1,22 @@
+$kind: http-request
+description: |-
+  reason: fee | fake | abuse | other. Reports the job's recruiter. Leave out job_id for a Help center report.
+method: POST
+url: '{{base_url}}/api/v1/reports'
+order: 1000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "job_id": {{job_id}},
+      "reason": "fake",
+      "note": "Test report from Postman"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

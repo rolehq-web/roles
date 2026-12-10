@@ -1,0 +1,26 @@
+$kind: http-request
+description: |-
+  Newest 50, oldest first. Tick before OR after (not both). Saves the last message id.
+method: GET
+url: '{{base_url}}/api/v1/chats/:id/messages'
+order: 2000
+queryParams:
+  - key: before
+    value: '{{message_id}}'
+    description: 'older than this id (scrolling up)'
+    disabled: true
+  - key: after
+    value: '{{message_id}}'
+    description: 'newer than this id (polling)'
+    disabled: true
+pathVariables:
+  - key: id
+    value: '{{match_id}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('code 1', () => pm.expect(body.code).to.eql(1));
+      const msgs = (body.data && body.data.messages) || [];
+      if (msgs.length) pm.collectionVariables.set('message_id', String(msgs[msgs.length - 1].id));

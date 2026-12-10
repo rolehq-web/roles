@@ -1,4 +1,4 @@
-import { REP_TIERS } from '@/constants/demo-data';
+import { COMPANY_CREDITS, REP_TIERS } from '@/constants/demo-data';
 
 export interface Tier {
   i: number;
@@ -28,5 +28,11 @@ export function repTier(n: number): Tier {
   };
 }
 
-/** The demo recruiter's own live Credits. */
-export const MY_RECRUITER_CREDITS = 12;
+/** The demo company whose sample Credits a company name has ("Studio Meraki" → meraki), or null. */
+export function companyKey(name: string | null | undefined): string | null {
+  const n = (name || '').toLowerCase();
+  return Object.keys(COMPANY_CREDITS).find((k) => n.includes(k)) ?? null;
+}
+
+/** A company's Credits: sample figures for the demo companies, 0 (Newcomer) for every other one until the server counts them. */
+export const companyCredits = (name: string | null | undefined) => COMPANY_CREDITS[companyKey(name) ?? ''] ?? 0;

@@ -29,3 +29,10 @@ export const chatFileUpload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: constant.CHAT.FILE_MB * 1024 * 1024, files: 1, fields: 5, fieldSize: 1024 },
 }).single("file");
+
+// Identity step: one Aadhaar card image (form-data "aadhaar_front"), up to constant.IDENTITY.MAX_MB, kept in memory
+// only (passed on to Digio, never saved). onboardingModule checks its real type
+export const identityUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: constant.IDENTITY.MAX_MB * 1024 * 1024, files: 1, fields: 5, fieldSize: 1024 },
+}).single("aadhaar_front");

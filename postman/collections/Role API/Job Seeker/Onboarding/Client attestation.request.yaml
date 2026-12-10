@@ -1,0 +1,21 @@
+$kind: http-request
+description: |-
+  Freelancers. Emails the client a link (5 a day).
+method: POST
+url: '{{base_url}}/api/v1/onboarding/client-attestation'
+order: 7000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "client_name": "Priya Mehta",
+      "client_email": "client@example.com"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

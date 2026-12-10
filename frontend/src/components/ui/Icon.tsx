@@ -3,6 +3,9 @@ import type { CSSProperties } from 'react';
 
 const PATHS = {
   search: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>',
+  /** Settings: three sliders. */
+  sliders: '<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.2"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
   redo: '<path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5"/>',
   pin: '<path d="M9 4h6l-1 5 3 3H7l3-3zM12 12v8"/>',

@@ -37,6 +37,7 @@ backend/
 │   ├── common.js                Shared helpers: email / mobile checkers, OTP, JWT, mail, uploaded files
 │   ├── mail.js                  sendEmail / sendEmailLater: every email (nodemailer + one branded layout)
 │   ├── mailTemplates.js         What each email says (otp, password_changed, email_changed, account_deleted, message)
+│   ├── digio.js                 Identity step: sends the Aadhaar photo to Digio, checks the type and the name (checkAadhaar)
 │   ├── multer.js                Image upload to uploads/
 │   ├── documentUpload.js        Verification document upload (in memory, per-step limits)
 │   ├── otp.js                   One-time codes (SMS + email): create with limits, check, mark used
@@ -70,9 +71,11 @@ backend/
 5. Body parsers: JSON, form-urlencoded, and `text/plain` (encrypted bodies), max 100 KB each.
 6. `middleware.extractHeaderLanguage`: `Accept-Language` → `res.locals.language` (`en` / `hi` / `gu`, default `en`).
 7. `/uploads`: static files (public: never save ID documents or resumes here).
+7b. Per-IP limit on every request after this point: `constant.RATE_LIMITS.API_PER_IP` (3000 / 15 min), before the api-key and token checks reach the database.
 8. `middleware.checkApi`: the `api-key` header must equal `API_KEY` (else 401, code `-1`).
 9. `middleware.decryption`: a `text/plain` body is AES-decrypted into `req.body`. JSON and form-data pass through.
 10. `middleware.tokenMiddleware`: needs a JWT in `token` or `Authorization: Bearer <jwt>`, except for paths that start with an entry in `constant.BYPASS_ROUTES`. Checks the token against `user_devices` and the user in the database and sets `req.loginUser = { id, role, device_id }`.
+10b. `middleware.apiRateLimiter`: every API of a logged-in account together, `RATE_LIMITS.API` (1500 / 15 min per account, so an office sharing one IP doesn't share it). Public routes skip it.
 11. Routes (`app.use("/api/v1/<area>/", routes)`), then a JSON 404 for unknown routes.
 12. Error handler: file too big → `rest_file_too_large`, too many files → `rest_too_many_files`, other rejected upload → `rest_invalid_file`, bad JSON / body too large → `rest_invalid_request_payload`, anything else → 500.
 
@@ -110,6 +113,9 @@ Every API answers with `middleware.sendSuccess`, `sendError`, `sendServerError` 
 | `validateJoi(schema)` | Checks `req.query` (GET) or `req.body` (others). On success **`req.body` holds the cleaned values, for GET too** |
 | `allowedRoles(...roles)` | Only these `req.loginUser.role` values may continue (403 otherwise) |
 | `rateLimiter(max, minutes)` | At most `max` requests per IP in `minutes` (429 after that). Use on login, sign-up and OTP routes |
+| `accountRateLimiter(max, minutes)` | The same per logged-in account (after `allowedRoles`), for paid calls such as the Digio check, and per-account write limits: `RATE_LIMITS.APPLY` (60), `SAVE_JOB` (120), `JOB_WRITE` (30: post / edit / delete a job) per 15 min |
+| `writeRateLimiter` | One shared per-account counter (`RATE_LIMITS.WRITE`, 120 / 15 min) for the small writes: accept / decline a request, undo a pass, save the card, resume default / delete, ghost mode, onboarding type picks, work-email verify, enter app, submit |
+| `apiRateLimiter` | Used by `server.js` only: the overall per-account limit (`RATE_LIMITS.API`) |
 | `extractHeaderLanguage`, `checkApi`, `decryption`, `tokenMiddleware` | Already used by `server.js` for every request |
 
 `tokenMiddleware` accepts only HS256 tokens made by `common.saveDeviceLogin`. On every request it checks that the token's SHA-256 matches `user_devices.token_hash` of an active device (`is_active = 1`, `is_deleted = 0`), that the user is not deleted and has `is_active = 1`, and reads the role from the database.
@@ -160,7 +166,7 @@ mail.sendEmailLater({ to: email, template: "password_changed", data: { name } })
 ```
 
 - `config/mailTemplates.js` holds what each email says. A template gets `data` and returns `{ subject, preheader, title, greeting, paragraphs, code, codeNote, button: { label, url }, note }`; `config/mail.js` draws every one with the same branded layout (HTML + plain-text copy, all text escaped, `**bold**` allowed, only http(s) button links). **A new email = a new entry in `mailTemplates.js`**; a one-off can use the `message` template.
-- Templates now: `otp` (`purpose`: `signup`, `forgot_password`, `email_change`, `work_email`), `password_changed` (after a reset), `email_changed` (to the old address, new one masked), `account_deleted`, `message`.
+- Templates now: `otp` (`purpose`: `signup`, `forgot_password`, `email_change`, `work_email`), `password_changed` (after a reset), `email_changed` (to the old address, new one masked), `account_deleted`, `client_attestation` (to a freelancer's client, with the answer link), `message`.
 - Sent in production, or with `MAIL_ENABLED=true` in `.env` (local testing; email codes are then random instead of `123456`). Otherwise only logged. SMTP: `SMTP_HOST`, `SMTP_PORT` (465 = TLS, 587 = STARTTLS), `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `APP_NAME`.
 - `npm run mail:test -- preview` (HTML files in `storage/mail-previews/`), `-- verify` (SMTP login only), `-- send you@example.com [template]` (real samples).
 - Emails are in English for now (the request language isn't used yet).
@@ -284,6 +290,8 @@ Sign-up matches the mockup's "Create your account" screen: Name, Email + "Send c
 
 **Settings** (Account page): `GET /settings` → `{ ghost_mode, candidate_type, company_type, verification: { status, due_at }, profile, resumes }`; `profile` (`{ status: null | draft | published, headline, city }`) and `resumes` (`{ count, default_name }`) are for job seekers only, `null` for recruiters. `PUT /ghost-mode` `{ on: boolean }` saves `users.ghost_mode` (job seekers hidden from every deck, recruiters not hiring; nothing reads it on the server yet). Migration: `006_resumes_and_ghost_mode.sql`.
 
+**Company** (recruiters, Account → Edit profile): `GET /company` → `{ company: { name, industry, team_size, company_type, registration, domain, work_email, verification_status } }`. Nothing is stored for it (no table or column): name / industry / team size come from the recruiter's newest job (open ones first), `registration` (`{ status, business_type }`), `domain` (`{ status, domain }`) and `work_email` (`{ status }`) from their `verification_steps` (`null` = not done). They change it by editing a job (`PUT /jobs/:id`).
+
 Each change below asks for the current password (`checkPassword`: wrong guesses count towards the login lock). All five share one per-IP limit (`constant.RATE_LIMITS.ACCOUNT`, 20 / 15 min); the codes also have the per-number / per-email limits of `config/otp.js`.
 
 | Method | Path | Body |
@@ -294,7 +302,7 @@ Each change below asks for the current password (`checkPassword`: wrong guesses 
 | POST | `/phone/verify` | `country_code`, `mobile_number`, `otp`, `password` → `{ user }` |
 | DELETE | `/` | `password` → deletes the account |
 
-**Delete account** (one transaction): `users.is_deleted = 1` (the email and number can sign up again), every device logged out, the user's `verification_steps`, `verification_documents`, `candidate_resumes` and `candidate_profiles` soft-deleted (`extracted` cleared), their `job_applications` deleted, their open `jobs` closed (job list cache cleared). After the commit the folder `storage/documents/<user id>` is erased from disk, and the Cloudinary folder `resumes/<user id>/`. Migration: `005_email_codes_and_account.sql`.
+**Delete account** (one transaction): `users.is_deleted = 1` (the email and number can sign up again), every device logged out, the user's `verification_steps`, `verification_documents`, `candidate_resumes` and `candidate_profiles` soft-deleted (`extracted` cleared), their `job_applications` and `saved_jobs` deleted, their open `jobs` closed (job list cache cleared). After the commit the folder `storage/documents/<user id>` is erased from disk, and the Cloudinary folder `resumes/<user id>/`. Migration: `005_email_codes_and_account.sql`.
 
 **login:** returns the same as signup: `data = { token, device_uid, is_steps, next_step, current_step, user }`, so a user who closed the app mid-verification continues where they left off (see "Where the app opens" below). A wrong email and a wrong password get the same message (and take the same time). 5 wrong passwords in a row lock the account for 15 minutes (`rest_login_locked`).
 
@@ -324,7 +332,7 @@ One engine runs both roles' flows. Each user's steps, in order, come from their 
 2. `company_verification`: the type's steps:
    - registered_company: `company_registration` (`business_type` `opc` → 1 document, `pvt_ltd` / `llp` → 2) → `identity`
    - founder, 4 stages: `identity` → `company_registration` (1 document) → `domain` (live, not free mail) → `work_email` (a mailbox on that domain, confirmed with an emailed code)
-3. A founder may **enter the app after any stage** (`/enter-app` → `limited_access`) with the limits of the stage reached (`constant.FOUNDER_STAGE_LIMITS`: 5 swipes/day + 1 job listing → 10 + 3 → 20 + 5 → no limit; in `/status` as `founder.limits`, for the swipe / job APIs to enforce) and keep verifying from the app.
+3. A founder may **enter the app after any stage** (`/enter-app` → `limited_access`) with the limits of the stage reached (`constant.FOUNDER_STAGE_LIMITS`: 5 swipes/day + 1 job listing → 10 + 3 → 20 + 5 → no limit; in `/status` as `founder.limits`; enforced on the server: `POST /matching/swipe` counts the day's swipes (India time) and answers `rest_swipe_limit_reached`, and the deck / swipe answers carry `swipes_today` for the Discover banner; `POST /jobs` answers `rest_job_limit_reached`) and keep verifying from the app.
 4. Submit → `active` (straight into the app, full access), documents checked within 7 days.
 
 Until Submit the user may go back: redo a step (re-uploading replaces its files) or change the type (all steps except institution and identity are removed with their files; a founder who entered the app can't change type). After Submit everything is locked (`rest_verification_locked`). Every successful call returns the same data as `/status`.
@@ -333,10 +341,12 @@ Until Submit the user may go back: redo a step (re-uploading replaces its files)
 | --- | --- | --- | --- |
 | GET | `/status` | both | – : `is_steps`, `next_step`, `current_step`, `role`, `onboarding_step`, `candidate_type`, `company_type`, `steps` (in order; each: `key`, `status`, `done`, `locked`, `files`, `doc_type`, `business_type`, `domain`, `work_email`…), `can_submit`, `founder` (`stage`, `limits`, `can_enter_app`) |
 | POST | `/documents/:step` | both | multipart: `files`, plus `doc_type` (institution) or `business_type` (registered company). `:step` = `institution`, `employment`, `resume_docs`, `case_studies`, `resume`, `company_registration` |
-| POST | `/identity` | both | – (DigiLocker; there is no face match) |
+| POST | `/identity` | both | form-data `aadhaar_name` (the name as printed on the card, `fullName` rule) and `aadhaar_front`: a JPG / PNG photo of the front of the Aadhaar card (≤ `IDENTITY.MAX_MB` 5). Per IP `RATE_LIMITS.IDENTITY`, per account `IDENTITY.PER_ACCOUNT` (5 a day: paid calls) |
 | POST | `/submit` | both | – |
 | POST | `/candidate-type` | job seekers | `candidate_type` |
-| POST | `/client-attestation` | job seekers | `client_name`, `client_email` (not the user's own) |
+| POST | `/client-attestation` | job seekers, `CLIENT_ATTESTATION.PER_ACCOUNT` (5 a day) | `client_name`, `client_email` (not the user's own) → saved as `submitted` and the client is emailed a link |
+| GET | `/client-attestation/answer` | public (the client), `RATE_LIMITS.ATTESTATION` | `?token=` → `{ freelancer, client_name, status, answered }` |
+| POST | `/client-attestation/answer` | public (the client), same limit | `token`, `answer` (`yes` / `no`) → the step becomes `verified` / `rejected`, once |
 | POST | `/company-type` | recruiters | `company_type` |
 | POST | `/domain` | recruiters | `domain` (e.g. `yourcompany.com`; `www.` is dropped) |
 | POST | `/work-email/send-code` | recruiters | `work_email` |
@@ -347,30 +357,33 @@ Upload limits (`constant.UPLOAD_STEPS`): institution 1 file, PDF/JPG/PNG, 10 MB 
 
 Each file must really be the type its name says (first bytes checked), and the same file can't be uploaded twice or for another step. Writes run in a transaction with the user's row locked (`FOR UPDATE`), so two requests at once can't skip a step or submit twice.
 
+**Client attestation** (freelancers): saving the step emails the client (`client_attestation` template) a link to the frontend's `/attest?token=…` page. The token is `<user id>.<expiry>.<HMAC>` signed with `OTP_SECRET` over the user id, the expiry (`CLIENT_ATTESTATION.LINK_DAYS`, 30) and the client's email, so nothing is stored for it and naming another client makes the old link stop working. The client answers once: yes → `verified`, no → `rejected` (a rejected step is not done: before Submit the freelancer names another client; after Submit the team sees it in the document check). The page shows only the freelancer's name, never their contact details.
+
 **Domain live** asks DNS only (the system resolver, 4 s timeout) and needs at least one public address: `localhost`-style domains (127.0.0.1, 10.x, 192.168.x…) are refused. The server never connects to a domain the user typed. **Work email**: must be on the verified domain or a subdomain, can't be used by another account, the code is limited like the SMS code (`config/otp.js`); changing the domain removes a work email confirmed on the old one.
 
 **Not connected yet (TODO):**
-- **Identity:** DigiLocker. In development `/identity` passes at once (`provider = dev_stub`); in production it answers `rest_identity_unavailable`. Aadhaar numbers must never be sent to or stored by this server. **There is no face match** (dropped from the process; build it only if the product asks for it again).
-- **Emails:** the client attestation email. Every other email goes through `mail.sendEmail` (see "Emails").
+- **Identity: Digio** (`config/digio.js`, `DIGIO_*` in `.env`). `/identity` takes the photo of the Aadhaar card's front in memory, sends it to Digio's `POST /v4/client/kyc/analyze/file/idcard` (`front_part`, Basic auth) outside the transaction, and verifies the step (`provider = digio`) when Digio reads an Aadhaar card whose name is the typed `aadhaar_name` (same words, ignoring case, dots and spacing). The account's `full_name` is **not** compared (product decision, 7 Dec 2026), so the check proves the card is real and the name was typed from it, not that the card belongs to the account holder. Refusals: `rest_identity_unreadable`, `rest_identity_not_aadhaar`, `rest_identity_name_mismatch`; Digio down, timed out (`IDENTITY.TIMEOUT_MS`) or keys refused → `rest_identity_unavailable`. **The image and everything read from it (Aadhaar number, name, date of birth, address) are never saved or logged**; only Digio's error code / message, or the key names of an answer it couldn't parse, are logged. Digio's answer format was not confirmed from its docs: `findCard` accepts the card at the top level, in `data` / `result`, or in a `detections` / `results` list. Without `DIGIO_CLIENT_ID` / `DIGIO_CLIENT_SECRET`, development passes at once (`provider = dev_stub`, no file needed) and production answers `rest_identity_unavailable`. DigiLocker (date of birth, gender) is still not connected. **There is no face match** (dropped from the process; build it only if the product asks for it again).
 - **Documents:** virus scanning / OCR (to check a file really is the document asked for), and a download API if documents are ever needed again (`common.decryptFile`).
 
 ## Job APIs (`/api/v1/jobs`)
 
-Visitors see jobs on the home page and the jobs page without signing up. **Apply** flow in the app: no token → the API answers 401 → open Sign up (keep the job id to come back to). Logged in but not verified (`users.verification_completed_at` empty) → `rest_verification_required` with `data = { is_steps, next_step, current_step }` → open that verification screen. Verified → the application is saved.
+Visitors see jobs on the home page and the jobs page without signing up. **Apply** flow in the app: no token → the API answers 401 → open Sign up (keep the job id to come back to). Logged in but not verified (`users.verification_completed_at` empty) → `rest_verification_required` with `data = { is_steps, next_step, current_step }` → open that verification screen. Submitted but the profile card isn't published yet (`build_profile`) → `rest_apply_profile_required` with `data.profile_required` → open the build-profile screen. Otherwise the application is saved.
 
 | Method | Path | Who | Body / query |
 | --- | --- | --- | --- |
-| GET | `/guest` | anyone (in `BYPASS_ROUTES`), 300 / 15 min per IP | query: `page`, `limit`, `search` (title / company / location), `location`, `company`, `job_type`, `exclude_job_type`, `work_mode`, `salary_min`, `salary_max`, `ids`, `sort` → `{ jobs, pagination: { page, limit, total } }` |
-| GET | `/guest/facets` | anyone, same limit | → `{ total, locations, companies: [{ name, jobs, job_types, cities }] }` |
+| GET | `/guest` | anyone (in `BYPASS_ROUTES`), 300 / 15 min per IP | query: `page`, `limit`, `search` (title / company / location), `location`, `company`, `job_type`, `exclude_job_type`, `work_mode`, `sector`, `salary_min`, `salary_max`, `ids`, `sort` → `{ jobs, pagination: { page, limit, total } }` |
+| GET | `/guest/facets` | anyone, same limit | → `{ total, locations, cities, job_types, work_modes, sectors (each [{ value, jobs }], only values with jobs; a city counted as location ILIKE finds it), salary_max, experience_max, companies: [{ name, jobs, job_types, cities }] }`: the jobs Filters pop-up builds its choices from it |
 | GET | `/guest/:id` | anyone, same limit | → `{ job }`, or code 3 when the job isn't listed |
-| POST | `/:id/apply` | job seekers, verified | – → `{ application: { id, job_id, status, applied_at } }`; again → `rest_already_applied` |
+| POST | `/:id/apply` | job seekers, verified, published card | – → `{ application: { id, job_id, status, applied_at } }`; again → `rest_already_applied`; card not published (still on `build_profile`) → `rest_apply_profile_required` with `{ profile_required: true, is_steps, next_step, current_step }` |
 | POST | `/` | recruiters, verified | `title`, `company_name`, `location`, `job_type` (`full_time` / `part_time` / `freelance` / `internship`), `work_mode` (`onsite` / `remote` / `hybrid`), optional `salary_min`, `salary_max` (≥ min), optional `experience_min`, `experience_max` (years, ≥ min), `description`, optional `company_industry`, `team_size`, `skills` (≤ 10, each ≤ 32), `strengths`, `growth_areas` (`constant.JOB_CARD_LIMITS`) → `{ job }` |
 
 Listed jobs are open, not deleted, and posted by a recruiter who isn't blocked or deleted. Job fields never include the recruiter's contact details. A recruiter may post with full access (`active`), or as a founder in `limited_access` up to `FOUNDER_STAGE_LIMITS[stage - 1].job_listings` open jobs (`rest_job_limit_reached`); the user row is locked while posting, so two posts at once can't pass the limit.
 
-`GET /jobs/guest` takes more filters (`location`, `company`, `exclude_job_type`, `salary_min` / `salary_max`, `experience_min` / `experience_max` (years: jobs whose range reaches into it; jobs that don't state it are left out), `ids`, `sort` = `new` / `salary` / `experience`), returns the page and the total from one query (`COUNT(*) OVER()`), and `GET /jobs/guest/facets` returns the total, the cities and the companies for the filters and the companies page. Both answers are cached in memory for `constant.JOB_LIST_CACHE_SECONDS` (per server process); posting a job clears the cache.
+`GET /jobs/guest` takes more filters (`location`, `company`, `exclude_job_type`, `sector` (`constant.JOB_SECTORS`: a word of the sector in the title, company industry or skills; the Filters pop-up of the Jobs page), `salary_min` / `salary_max`, `experience_min` / `experience_max` (years: jobs whose range reaches into it; jobs that don't state it are left out), `ids`, `sort` = `new` / `salary` / `experience`), returns the page and the total from one query (`COUNT(*) OVER()`), and `GET /jobs/guest/facets` returns the total, the cities and the companies for the filters and the companies page. Both answers are cached in memory for `constant.JOB_LIST_CACHE_SECONDS` (per server process); posting a job clears the cache.
 
-Database changes for an existing database: `database/migrations/001_jobs.sql` … `013_job_card_details.sql` (all already in `schema.sql`).
+Database changes for an existing database: `database/migrations/001_jobs.sql` … `014_saved_jobs_meetings_outcomes.sql` (all already in `schema.sql`). **On Neon only the `saved_jobs` part of `014` has been run (10 Dec 2026)**: its `meetings` table and the `matches` / `chat_messages` constraint changes are not on Neon yet; run them before deploying code that uses meetings or hired / event messages.
+
+**Saved jobs** (`saved_jobs`): `GET /jobs/saved`, `PUT /jobs/:id/save`, `DELETE /jobs/:id/save` (job seekers, `RATE_LIMITS.SAVE_JOB` per account): Jobs → Saved, the same on every device.
 
 ## Profile card APIs (`/api/v1/profile`)
 
@@ -423,7 +436,9 @@ Discover → request → match (`modules/v1/module/matchingModule.js`, tables `s
 - **Matches** (`GET /matches`): only here do names, email, phone (and DigiLocker details, disability, project links) appear; job seekers see the recruiter's name and contact. `GET /matches/:id/resume` (recruiters): the job seeker's default resume (`sendDefaultResume`: a Cloudinary link or the file).
 - **Passes** (`GET /passes`, `DELETE /passes/:id`): Matches → Rejected, with undo.
 
-Cards: `{ card_id: "job-<id>", kind: "job", job, company_verified, fit: { score, parts }, recruiter }` and `{ card_id: "c<user id>-j<job id>", kind: "candidate", candidate_id, job, fit, person }`. Before a match `person` has no `full_name`, `email`, `phone`, `date_of_birth`, `gender`, `disability`, and project links are null. Recruiters' open jobs with their pending requests: `GET /api/v1/jobs/mine`. Credits are still counted in the app (not on the server yet).
+Cards: `{ card_id: "job-<id>", kind: "job", job, company_verified, fit: { score, parts }, recruiter }` and `{ card_id: "c<user id>-j<job id>", kind: "candidate", candidate_id, job, fit, person }`. Before a match `person` has no `full_name`, `email`, `phone`, `date_of_birth`, `gender`, `disability`, and project links are null. Recruiters' open jobs with their pending requests: `GET /api/v1/jobs/mine`.
+
+**Job seekers' Credits** (free plan, `constant.CREDITS`): a new request costs 1 Credit, `CREDITS.WEEKLY` (10) a week from Monday 00:00 India time. Nothing is stored: `loadCredits` counts the job seeker's `match_requests` rows (`from_role = 'candidate'`) created this week, so a declined or expired request still counts. Passes are free, and so is a match made by swiping on a recruiter who asked first, or by accepting in Requests. No Credits left → `POST /swipe` answers `rest_credits_used_up` with `data.credits`. A job seeker's requests take an advisory lock (`credits:<user id>`), so two at the same moment can't both use the last Credit. `GET /matching/credits` (job seekers) → `{ credits: { plan, weekly, used, left, resets_at } }`; the deck and successful request / match answers carry the same `credits`. The optional daily limit a job seeker sets is kept in the browser only.
 
 ## Chat APIs (`/api/v1/chats`, both roles)
 
@@ -475,18 +490,6 @@ Deleting an account closes its matches, expires its pending requests and hides t
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Email sending (`config/mail.js`) |
 | `APP_NAME` | Sender name and the name inside emails (default `rôle.`) |
 | `MAIL_ENABLED` | `true` = really send emails outside production too (email codes are then random) |
+| `DIGIO_CLIENT_ID`, `DIGIO_CLIENT_SECRET`, `DIGIO_BASE_URL` | Digio keys for the identity step. Base URL: sandbox `https://ext.digio.in:444` (the default), production `https://api.digio.in` |
 
 Never commit `.env` or `enc_dec.html`. Both are in `.gitignore`.
-
-
-
-
-
-Explain me this. 
-Client attestation is not sent. No email goes to the client, yet the step counts as done the moment it is saved.
-Founder swipe limits are only counted in the browser. There is no swipe API.
-The founder's job limit is also counted from local data in the browser. The server does enforce it.
-Recruiters have no company profile. "Edit profile" for a recruiter is demo data, and editing a job only changes the browser copy.
-
-
-A job seeker can apply for jobs before publishing their profile card: right after Submit, while they are still on the build-profile screen.

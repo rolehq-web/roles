@@ -20,13 +20,26 @@ const companyTypeSchema = Joi.object({
   company_type: Joi.string().valid(...constant.COMPANY_TYPES).required(),
 });
 
-// "Identity verification" (DigiLocker). Nothing to send yet: DigiLocker returns the verified details itself
-const identitySchema = Joi.object({});
+// "Identity verification": the name as printed on the Aadhaar card (the photo comes as the file "aadhaar_front").
+// Digio's reading of the card must have the same name
+const identitySchema = Joi.object({
+  aadhaar_name: fullName.required(),
+});
 
 // Freelancer "Client attestation": the client's name and email
 const clientAttestationSchema = Joi.object({
   client_name: fullName.required(),
   client_email: email.required(),
+});
+
+// The client's answer page (public): the token from the emailed link, and yes / no
+const attestationToken = Joi.string().trim().max(256).pattern(/^\d+\.\d+\.[A-Za-z0-9_-]+$/);
+const attestationLinkSchema = Joi.object({
+  token: attestationToken.required(),
+});
+const attestationAnswerSchema = Joi.object({
+  token: attestationToken.required(),
+  answer: Joi.string().valid("yes", "no").required(),
 });
 
 // Founder "Domain live", e.g. yourcompany.com (no https://, no path)
@@ -53,6 +66,8 @@ export default {
   companyTypeSchema,
   identitySchema,
   clientAttestationSchema,
+  attestationLinkSchema,
+  attestationAnswerSchema,
   domainSchema,
   workEmailSchema,
   workEmailVerifySchema,

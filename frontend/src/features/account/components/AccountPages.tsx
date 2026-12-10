@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/ui/Loader';
 /* Smaller account screens: verification, resumes, hide and block, manage account, warnings. */
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -13,6 +14,7 @@ import { onboardingService } from '@/services/onboarding.service';
 import { resumeService } from '@/services/resume.service';
 import { verificationDue } from '@/features/onboarding/components/VerificationBanner';
 import type { Resume, ResumeList, Verification, VerificationStep } from '@/types/api';
+import { accountService } from '@/services/account.service';
 
 const Verified = () => (
   <span className="badge ok">
@@ -35,7 +37,7 @@ function VRow({ t, s, right }: { t: string; s: string; right?: React.ReactNode }
 
 const STEP_TEXT: Record<string, [string, string]> = {
   institution: ['Institution verification', 'ID card, bonafide letter, or graduation certificate'],
-  identity: ['Identity match', 'Through DigiLocker'],
+  identity: ['Identity match', 'With your Aadhaar card'],
   employment: ['Employment check', '3 payslips or receipts, or an employment letter (with stamp)'],
   resume_docs: ['Resume + docs', 'Resume checked against proof and certificates'],
   client_attestation: ['Client attestation', 'A past client confirms your work'],
@@ -65,7 +67,7 @@ export function VerificationSummary() {
     });
   }, [setStatus]);
 
-  if (!status) return <div className="wrap muted">Loading your verification…</div>;
+  if (!status) return <Loader variant="page" label="Loading your verification…" />;
   const overall = status.verification?.status ?? null;
   return (
     <div className="wrap" style={{ maxWidth: 820 }}>
@@ -227,7 +229,7 @@ export function Resumes() {
     toast(j.message);
   };
 
-  if (!data) return <div className="wrap muted">Loading your resumes…</div>;
+  if (!data) return <Loader variant="page" label="Loading your resumes…" />;
   const full = data.resumes.length >= data.limits.max;
   return (
     <div className="wrap" style={{ maxWidth: 820 }}>
@@ -369,23 +371,32 @@ const RECRUITER: Notice[] = [
 export function Warnings() {
   const router = useRouter();
   const cand = useRole() === 'candidate';
-  const warnN = useApp((s) => s.warnN);
-  const set = useApp((s) => s.set);
   const T = cand ? SEEKER : RECRUITER;
   const labels = cand ? ['Warning 1', 'Warning 2', 'Suspension'] : ['Alert', 'Warning 1', 'Warning 2', 'Suspension'];
-  const n = Math.min(warnN, T.length);
+  // level from the server: 0 none, then the notices in order (job seekers 1–3, recruiters 1–4)
+  const [level, setLevel] = useState<number | null>(null);
+  const [pick, setPick] = useState<number | null>(null);
+  useEffect(() => {
+    void accountService.standing().then((j) => setLevel(j.code === 1 && j.data ? j.data.warning.level : 0));
+  }, []);
+  if (level == null) return <Loader variant="page" label="Loading your account standing…" />;
+  const n = Math.min(pick ?? (level || 1), T.length);
   const [eb, title, rows] = T[n - 1];
   return (
     <div className="wrap" style={{ maxWidth: 820 }}>
+      <div className={level ? 'warn' : 'note'} style={{ marginBottom: 16 }}>
+        {level ? <b>Your account: {labels[Math.min(level, labels.length) - 1]}.</b> : <b>Your account has no warnings.</b>}{' '}
+        {level ? 'The notice is below.' : 'Below is how each notice would read.'}
+      </div>
       <div className="seg">
         {labels.map((l, i) => (
-          <button key={l} className={n === i + 1 ? 'on' : ''} onClick={() => set((d) => void (d.warnN = i + 1))}>
+          <button key={l} className={n === i + 1 ? 'on' : ''} onClick={() => setPick(i + 1)}>
             {l}
           </button>
         ))}
       </div>
       <p className="muted mt12" style={{ fontSize: 13 }}>
-        This is how each notice reads. It also arrives in your one way rôle. chat.
+        This is how each notice reads.
       </p>
       <div className="panel mt16">
         <div className="eyebrow">{eb}</div>

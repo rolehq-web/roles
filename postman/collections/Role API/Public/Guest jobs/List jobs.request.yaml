@@ -1,0 +1,69 @@
+$kind: http-request
+description: |-
+  Saves the first job's id as job_id. Tick any filter to try it.
+method: GET
+url: '{{base_url}}/api/v1/jobs/guest?page=1&limit=10&sort=new'
+order: 1000
+queryParams:
+  - key: page
+    value: '1'
+  - key: limit
+    value: '10'
+  - key: sort
+    value: 'new'
+    description: 'new | salary | experience'
+  - key: search
+    value: 'designer'
+    description: 'title / company / location contains'
+    disabled: true
+  - key: location
+    value: 'Mumbai'
+    disabled: true
+  - key: company
+    value: 'Studio Meraki'
+    description: 'exact company name'
+    disabled: true
+  - key: job_type
+    value: 'full_time'
+    description: 'full_time | part_time | freelance | internship'
+    disabled: true
+  - key: exclude_job_type
+    value: 'internship'
+    disabled: true
+  - key: work_mode
+    value: 'remote'
+    description: 'onsite | remote | hybrid'
+    disabled: true
+  - key: sector
+    value: 'technology'
+    description: 'marketing | media_creative | finance | technology'
+    disabled: true
+  - key: salary_min
+    value: '300000'
+    description: '₹ per year'
+    disabled: true
+  - key: salary_max
+    value: '1200000'
+    disabled: true
+  - key: experience_min
+    value: '1'
+    description: 'years'
+    disabled: true
+  - key: experience_max
+    value: '5'
+    disabled: true
+  - key: ids
+    value: '1,2,3'
+    description: 'comma-separated job ids'
+    disabled: true
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('code 1', () => pm.expect(body.code).to.eql(1));
+      const list = (body.data && body.data.jobs) || [];
+      if (list.length && list[0].id != null) {
+        pm.collectionVariables.set('job_id', String(list[0].id));
+        console.log('job_id =', list[0].id);
+      }

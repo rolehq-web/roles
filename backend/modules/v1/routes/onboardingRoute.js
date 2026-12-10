@@ -2,14 +2,14 @@ import express from "express";
 import onboardingController from "../controllers/onboardingController.js";
 import middleware from "../../../middleware/middleware.js";
 import schemas from "../validation_rules/onboardingValidation.js";
-import documentUpload from "../../../config/documentUpload.js";
+import documentUpload, { identityUpload } from "../../../config/documentUpload.js";
 import constant from "../../../config/constant.js";
 
 const {
   documentSchema, candidateTypeSchema, companyTypeSchema, identitySchema, clientAttestationSchema,
-  domainSchema, workEmailSchema, workEmailVerifySchema,
+  attestationLinkSchema, attestationAnswerSchema, domainSchema, workEmailSchema, workEmailVerifySchema,
 } = schemas;
-const { RATE_LIMITS, ROLES } = constant;
+const { RATE_LIMITS, ROLES, IDENTITY, CLIENT_ATTESTATION } = constant;
 
 const onboardingRoutes = express.Router();
 
@@ -18,6 +18,11 @@ const candidates = middleware.allowedRoles(ROLES.CANDIDATE);
 const recruiters = middleware.allowedRoles(ROLES.EMPLOYER);
 const uploadLimit = middleware.rateLimiter(RATE_LIMITS.UPLOAD.max, RATE_LIMITS.UPLOAD.minutes);
 const codeLimit = middleware.rateLimiter(RATE_LIMITS.SEND_OTP.max, RATE_LIMITS.SEND_OTP.minutes);
+const identityLimit = middleware.rateLimiter(RATE_LIMITS.IDENTITY.max, RATE_LIMITS.IDENTITY.minutes);
+const identityAccountLimit = middleware.accountRateLimiter(IDENTITY.PER_ACCOUNT.max, IDENTITY.PER_ACCOUNT.minutes);
+// Each client attestation emails the client: a few a day per account
+const attestationAccountLimit = middleware.accountRateLimiter(CLIENT_ATTESTATION.PER_ACCOUNT.max, CLIENT_ATTESTATION.PER_ACCOUNT.minutes);
+const attestationLimit = middleware.rateLimiter(RATE_LIMITS.ATTESTATION.max, RATE_LIMITS.ATTESTATION.minutes);
 
 // ---------- Job seekers and recruiters ----------
 onboardingRoutes.get("/status", anyRole, onboardingController.getStatus);
@@ -33,24 +38,45 @@ onboardingRoutes.post(
   onboardingController.uploadDocuments,
 );
 
-onboardingRoutes.post("/identity", anyRole, middleware.validateJoi(identitySchema), onboardingController.verifyIdentity);
+// Aadhaar card image (front) in "aadhaar_front", checked by Digio. Limited per IP and per account (paid calls)
+onboardingRoutes.post(
+  "/identity",
+  identityLimit,
+  anyRole,
+  identityAccountLimit,
+  identityUpload,
+  middleware.validateJoi(identitySchema),
+  onboardingController.verifyIdentity,
+);
 
-onboardingRoutes.post("/submit", anyRole, onboardingController.submitVerification);
+onboardingRoutes.post("/submit", anyRole, middleware.writeRateLimiter, onboardingController.submitVerification);
 
 // ---------- Job seekers ----------
-onboardingRoutes.post("/candidate-type", candidates, middleware.validateJoi(candidateTypeSchema), onboardingController.selectType);
+onboardingRoutes.post("/candidate-type", candidates, middleware.writeRateLimiter, middleware.validateJoi(candidateTypeSchema), onboardingController.selectType);
 
-onboardingRoutes.post("/client-attestation", candidates, middleware.validateJoi(clientAttestationSchema), onboardingController.saveClientAttestation);
+onboardingRoutes.post(
+  "/client-attestation",
+  codeLimit,
+  candidates,
+  attestationAccountLimit,
+  middleware.validateJoi(clientAttestationSchema),
+  onboardingController.saveClientAttestation,
+);
+
+// ---------- The freelancer's client (no login: in constant.BYPASS_ROUTES), from the emailed link ----------
+// ?token= → who named them and whether they answered; POST { token, answer: yes | no }
+onboardingRoutes.get("/client-attestation/answer", attestationLimit, middleware.validateJoi(attestationLinkSchema), onboardingController.getClientAttestation);
+onboardingRoutes.post("/client-attestation/answer", attestationLimit, middleware.validateJoi(attestationAnswerSchema), onboardingController.answerClientAttestation);
 
 // ---------- Recruiters ----------
-onboardingRoutes.post("/company-type", recruiters, middleware.validateJoi(companyTypeSchema), onboardingController.selectType);
+onboardingRoutes.post("/company-type", recruiters, middleware.writeRateLimiter, middleware.validateJoi(companyTypeSchema), onboardingController.selectType);
 
 onboardingRoutes.post("/domain", codeLimit, recruiters, middleware.validateJoi(domainSchema), onboardingController.verifyDomain);
 
 onboardingRoutes.post("/work-email/send-code", codeLimit, recruiters, middleware.validateJoi(workEmailSchema), onboardingController.sendWorkEmailCode);
 
-onboardingRoutes.post("/work-email/verify", recruiters, middleware.validateJoi(workEmailVerifySchema), onboardingController.verifyWorkEmail);
+onboardingRoutes.post("/work-email/verify", recruiters, middleware.writeRateLimiter, middleware.validateJoi(workEmailVerifySchema), onboardingController.verifyWorkEmail);
 
-onboardingRoutes.post("/enter-app", recruiters, onboardingController.enterApp);
+onboardingRoutes.post("/enter-app", recruiters, middleware.writeRateLimiter, onboardingController.enterApp);
 
 export default onboardingRoutes;

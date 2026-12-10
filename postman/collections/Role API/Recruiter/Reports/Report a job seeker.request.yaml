@@ -1,0 +1,22 @@
+$kind: http-request
+description: |-
+  reason: fee | fake | abuse | other.
+method: POST
+url: '{{base_url}}/api/v1/reports'
+order: 1000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "candidate_id": {{candidate_id}},
+      "reason": "fake",
+      "note": "Test report from Postman"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

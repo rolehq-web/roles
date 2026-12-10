@@ -173,6 +173,29 @@ const rateLimiter = (maxRequests, windowMinutes) => rateLimit({
     handler: (req, res) => sendApiResponse(res, Codes.TOO_MANY_REQUESTS, Codes.RESPONSE_ERROR, "rest_too_many_requests"),
 });
 
+// At most maxRequests per logged-in account in windowMinutes (HTTP 429 after that). Goes after tokenMiddleware,
+// for things that cost money per call whatever the IP (e.g. the Digio identity check)
+const accountRateLimiter = (maxRequests, windowMinutes) => rateLimit({
+    limit: maxRequests,
+    windowMs: windowMinutes * 60 * 1000,
+    keyGenerator: (req) => `user:${req.loginUser.id}`,
+    handler: (req, res) => sendApiResponse(res, Codes.TOO_MANY_REQUESTS, Codes.RESPONSE_ERROR, "rest_too_many_requests"),
+});
+
+// One shared counter for the small writes of a logged-in account (constant.RATE_LIMITS.WRITE): answer a request,
+// undo a pass, save the card, resume default / delete, ghost mode, onboarding picks and submit
+const writeRateLimiter = accountRateLimiter(constant.RATE_LIMITS.WRITE.max, constant.RATE_LIMITS.WRITE.minutes);
+
+// The overall limit on every API of a logged-in account (server.js, after tokenMiddleware), so people behind one
+// office IP don't share it. Public routes skip it (they have the per-IP limit in server.js and their own)
+const apiRateLimiter = rateLimit({
+    limit: constant.RATE_LIMITS.API.max,
+    windowMs: constant.RATE_LIMITS.API.minutes * 60 * 1000,
+    skip: (req) => !req.loginUser,
+    keyGenerator: (req) => `user:${req.loginUser.id}`,
+    handler: (req, res) => sendApiResponse(res, Codes.TOO_MANY_REQUESTS, Codes.RESPONSE_ERROR, "rest_too_many_requests"),
+});
+
 export default {
     sendApiResponse,
     translate,
@@ -186,4 +209,7 @@ export default {
     validateJoi,
     allowedRoles,
     rateLimiter,
+    accountRateLimiter,
+    apiRateLimiter,
+    writeRateLimiter,
 };

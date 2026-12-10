@@ -8,8 +8,10 @@ import middleware from "../../../middleware/middleware.js";
 import { fitScore } from "../../../config/fitScore.js";
 import { experienceMonths } from "./profileModule.js";
 import { sendDefaultResume } from "./resumeModule.js";
+import { loadFounderLimits } from "./onboardingModule.js";
+import { loadRecruiterCredits, creditsView } from "./standingModule.js";
 
-const { ROLES, MATCHING, REQUEST_STATUS, PROFILE_STATUS, VERIFICATION_STATUS, ONBOARDING_STEP } = constant;
+const { ROLES, MATCHING, CREDITS, REQUEST_STATUS, PROFILE_STATUS, VERIFICATION_STATUS, ONBOARDING_STEP } = constant;
 const { PENDING, ACCEPTED, DECLINED, EXPIRED } = REQUEST_STATUS;
 
 // ---------- SQL pieces ----------
@@ -77,7 +79,8 @@ const withBadges = (list, verified) => (list || []).map(({ from_documents: fromD
     verified: Boolean(fromDocuments) && verified,
 }));
 
-// A job card (what a job seeker sees). recruiter = the poster's name and contact, only after a match
+// A job card (what a job seeker sees). recruiter = the poster's name and contact, only after a match.
+// recruiter_credits = the poster's Credits (the badge on the card), added by withCredits
 const jobCard = (job, profileRow, candidateType, recruiter = null) => ({
     card_id: `job-${job.id}`,
     kind: "job",
@@ -86,6 +89,12 @@ const jobCard = (job, profileRow, candidateType, recruiter = null) => ({
     fit: fitScore(profileRow ? fitInput(profileRow) : {}, candidateType, job),
     recruiter,
 });
+
+// Adds each job card's recruiter Credits. pairs: [{ job (row with employer_id), card }] → the cards
+const withCredits = async (pairs) => {
+    const credits = await loadRecruiterCredits(pairs.map(({ job }) => job.employer_id));
+    return pairs.map(({ job, card }) => (card ? { ...card, recruiter_credits: creditsView(credits.get(Number(job.employer_id))) } : card));
+};
 
 // A job seeker card (what a recruiter sees) for one of the recruiter's jobs. reveal = after a match:
 // name, contact, personal details and project links; before it the card only
@@ -197,6 +206,43 @@ export const expireRequests = async (userId = null) => {
     );
 };
 
+// A recruiter's swipes today (India's day): passes and requests they made. A pass later undone or turned into a
+// request is counted once
+const countSwipesToday = async (client, employerId) => {
+    const result = await client.query(
+        `WITH today AS (SELECT (date_trunc('day', NOW() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata') AS since)
+         SELECT (SELECT COUNT(*) FROM swipes s JOIN jobs j ON j.id = s.job_id, today
+                 WHERE j.employer_id = $1 AND s.by_role = 'employer' AND s.created_at >= today.since)
+              + (SELECT COUNT(*) FROM match_requests r, today
+                 WHERE r.employer_id = $1 AND r.from_role = 'employer' AND r.created_at >= today.since) AS used`,
+        [employerId],
+    );
+    return Number(result.rows[0].used);
+};
+
+// A job seeker's Credits this week (free plan): the requests they sent since Monday 00:00 India time. A request
+// keeps counting when it is declined or expires. Accepting a recruiter's request is free (the job seeker sends no
+// request row), and so is a pass. Nothing is stored: the week's rows are counted
+export const loadCredits = async (client, candidateId) => {
+    const result = await client.query(
+        `WITH week AS (SELECT date_trunc('week', NOW() AT TIME ZONE 'Asia/Kolkata') AS start)
+         SELECT (SELECT COUNT(*) FROM match_requests r
+                 WHERE r.candidate_id = $1 AND r.from_role = 'candidate'
+                   AND r.created_at >= (week.start AT TIME ZONE 'Asia/Kolkata')) AS used,
+                ((week.start + INTERVAL '7 days') AT TIME ZONE 'Asia/Kolkata') AS resets_at
+         FROM week`,
+        [candidateId],
+    );
+    const used = Number(result.rows[0].used);
+    return {
+        plan: CREDITS.PLAN,
+        weekly: CREDITS.WEEKLY,
+        used,
+        left: Math.max(0, CREDITS.WEEKLY - used),
+        resets_at: result.rows[0].resets_at,
+    };
+};
+
 const daysLeft = (expiresAt) => Math.max(0, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86_400_000));
 
 // Turns request / match / pass rows (candidate_id, job_id) into cards for the user who asked
@@ -213,10 +259,10 @@ const cardsFor = async (user, rows, reveal = false) => {
             );
             recruiters = new Map(result.rows.map((r) => [Number(r.id), { full_name: r.full_name, email: r.email, phone: `${r.country_code} ${r.mobile_number}` }]));
         }
-        return rows.map((row) => {
+        return withCredits(rows.map((row) => {
             const job = jobs.get(Number(row.job_id));
-            return job ? jobCard(job, own, user.candidate_type, reveal ? recruiters.get(Number(job.employer_id)) || null : null) : null;
-        });
+            return { job: job || {}, card: job ? jobCard(job, own, user.candidate_type, reveal ? recruiters.get(Number(job.employer_id)) || null : null) : null };
+        }));
     }
     const people = await loadCandidates([...new Set(rows.map((row) => Number(row.candidate_id)))]);
     return rows.map((row) => {
@@ -292,17 +338,20 @@ const matchingModule = {
                      ORDER BY j.created_at DESC, j.id DESC LIMIT $3`,
                     [MATCHING.IMPORTED_JOBS_EMAIL, userId, MATCHING.DECK_POOL],
                 );
-                const cards = result.rows
-                    .map((job) => jobCard(job, own, user.candidate_type))
-                    .sort((a, b) => b.fit.score - a.fit.score)
-                    .slice(0, MATCHING.DECK_SIZE);
+                const cards = await withCredits(result.rows
+                    .map((job) => ({ job, card: jobCard(job, own, user.candidate_type) }))
+                    .sort((a, b) => b.card.fit.score - a.card.fit.score)
+                    .slice(0, MATCHING.DECK_SIZE));
                 return middleware.sendSuccess(res, "rest_keywords_success", {
                     cards,
                     can_request: own?.status === PROFILE_STATUS.PUBLISHED,
+                    credits: await loadCredits(db, userId),
                 });
             }
 
             const jobs = await loadOwnJobs(userId);
+            // A founder in limited access: how many of the day's swipes are used (the banner on Discover)
+            const swipesToday = user.onboarding_step === ONBOARDING_STEP.LIMITED_ACCESS ? await countSwipesToday(db, userId) : null;
             const wanted = idFrom(request.body.job_id);
             const job = jobs.find((j) => Number(j.id) === wanted) || jobs[0];
             // No open job yet: browse the published cards (newest first). Requests need a job, so can_request = false
@@ -316,6 +365,7 @@ const matchingModule = {
                     cards: browse.rows.map((row) => candidateCard(row, null)),
                     can_request: false,
                     browse: true,
+                    swipes_today: swipesToday,
                 });
             }
             const result = await db.query(
@@ -331,7 +381,7 @@ const matchingModule = {
                 .map((row) => candidateCard(row, job))
                 .sort((a, b) => b.fit.score - a.fit.score)
                 .slice(0, MATCHING.DECK_SIZE);
-            return middleware.sendSuccess(res, "rest_keywords_success", { job_id: job.id, cards, can_request: true });
+            return middleware.sendSuccess(res, "rest_keywords_success", { job_id: job.id, cards, can_request: true, swipes_today: swipesToday });
         } catch (error) {
             return middleware.sendServerError(res, "matchingModule.getDeck", error);
         }
@@ -352,11 +402,28 @@ const matchingModule = {
             }
             const isCandidate = user.role === ROLES.CANDIDATE;
             const candidateId = isCandidate ? userId : idFrom(request.body.candidate_id);
+            // A founder in limited access: the day's swipes used, after this one (the banner on Discover). Others: left out
+            const founderSwipes = async () =>
+                (!isCandidate && user.onboarding_step === ONBOARDING_STEP.LIMITED_ACCESS ? countSwipesToday(db, userId) : undefined);
             if (!candidateId) {
                 return middleware.sendError(res, "rest_match_candidate_not_found");
             }
 
             await client.query("BEGIN");
+            // A founder in limited access has swipes_per_day of their stage (counted on the server, India's day)
+            if (!isCandidate && user.onboarding_step === ONBOARDING_STEP.LIMITED_ACCESS) {
+                await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`swipes:${userId}`]);
+                const limits = await loadFounderLimits(client, userId);
+                const perDay = limits?.swipes_per_day ?? null;
+                if (perDay !== null && (await countSwipesToday(client, userId)) >= perDay) {
+                    await client.query("ROLLBACK");
+                    return middleware.sendError(res, "rest_swipe_limit_reached", { swipes_per_day: perDay });
+                }
+            }
+            // A job seeker's requests at the same moment wait for each other, so two can't both use the last Credit
+            if (isCandidate && action === "request") {
+                await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`credits:${userId}`]);
+            }
             // One swipe per job seeker and job at a time (both sides may swipe at the same moment)
             await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`match:${candidateId}:${jobId}`]);
 
@@ -384,7 +451,7 @@ const matchingModule = {
                     [candidateId, jobId, user.role],
                 );
                 await client.query("COMMIT");
-                return middleware.sendSuccess(res, "rest_swipe_passed", { passed: true });
+                return middleware.sendSuccess(res, "rest_swipe_passed", { passed: true, swipes_today: await founderSwipes() });
             }
 
             if (isCandidate) {
@@ -428,7 +495,21 @@ const matchingModule = {
                 );
                 const matchId = await createMatch(client, before);
                 await client.query("COMMIT");
-                return middleware.sendSuccess(res, "rest_matched", { match: await matchItem(user, matchId) });
+                return middleware.sendSuccess(res, "rest_matched", {
+                    match: await matchItem(user, matchId),
+                    credits: isCandidate ? await loadCredits(db, userId) : undefined,
+                    swipes_today: await founderSwipes(),
+                });
+            }
+
+            // A new request from a job seeker costs 1 Credit (none left this week → refused until Monday)
+            let credits = null;
+            if (isCandidate) {
+                credits = await loadCredits(client, userId);
+                if (credits.left <= 0) {
+                    await client.query("ROLLBACK");
+                    return middleware.sendError(res, "rest_credits_used_up", { credits });
+                }
             }
 
             const fit = fitScore(fitInput(profile || {}), profile?.candidate_type, job);
@@ -444,6 +525,8 @@ const matchingModule = {
             const row = saved.rows[0];
             return middleware.sendSuccess(res, "rest_request_sent", {
                 request: { id: row.id, status: row.status, created_at: row.created_at, expires_at: row.expires_at, days_left: daysLeft(row.expires_at) },
+                credits: credits ? { ...credits, used: credits.used + 1, left: credits.left - 1 } : undefined,
+                swipes_today: await founderSwipes(),
             });
         } catch (error) {
             await client.query("ROLLBACK").catch(() => {});
@@ -627,6 +710,16 @@ const matchingModule = {
             return middleware.sendSuccess(res, "rest_pass_undone", { restored: true });
         } catch (error) {
             return middleware.sendServerError(res, "matchingModule.undoPass", error);
+        }
+    },
+
+    // GET /matching/credits (job seekers): this week's Credits → { credits: { plan, weekly, used, left, resets_at } }
+    async getCredits(request, res) {
+        try {
+            const credits = await loadCredits(db, request.loginUser.id);
+            return middleware.sendSuccess(res, "rest_keywords_success", { credits });
+        } catch (error) {
+            return middleware.sendServerError(res, "matchingModule.getCredits", error);
         }
     },
 };

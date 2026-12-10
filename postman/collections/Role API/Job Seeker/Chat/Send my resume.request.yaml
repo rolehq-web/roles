@@ -1,0 +1,23 @@
+$kind: http-request
+description: |-
+  Job seekers only: shares their default resume.
+method: POST
+url: '{{base_url}}/api/v1/chats/:id/messages'
+order: 4000
+pathVariables:
+  - key: id
+    value: '{{match_id}}'
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "resume": true
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

@@ -1,0 +1,11 @@
+$kind: http-request
+description: |-
+  Edit profile: name, industry and team size from the newest job; registration, domain and work email from verification. Nothing stored.
+method: GET
+url: '{{base_url}}/api/v1/account/company'
+order: 4000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

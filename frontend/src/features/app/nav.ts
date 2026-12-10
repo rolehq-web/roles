@@ -3,6 +3,7 @@ import { ROUTES } from '@/constants/routes';
 import type { IconName } from '@/components/ui/Icon';
 import type { ModalKind } from '@/store/ui-store';
 import type { Role } from '@/types/api';
+import { FEATURES } from '@/constants/features';
 
 export type NavItem = { label: string; icon: IconName; href?: string; modal?: ModalKind; over?: string };
 
@@ -16,49 +17,20 @@ export const NAV: Record<Role, Array<[string, NavItem[]]>> = {
       { label: 'Requests', icon: 'swap', href: ROUTES.requests },
       { label: 'Matches', icon: 'pair', href: ROUTES.matches },
       { label: 'Chat', icon: 'chat', href: ROUTES.chat },
-      { label: 'Blogs', icon: 'edit', href: ROUTES.blogs },
+      ...(FEATURES.blogs ? [{ label: 'Blogs', icon: 'edit' as IconName, href: ROUTES.blogs }] : []),
       { label: 'Account', icon: 'user', href: ROUTES.account },
-    ]],
-    ['Screens', [
-      { label: 'Company profile', icon: 'grid', href: ROUTES.profile('meraki') },
-      { label: 'Match reveal', icon: 'star', href: ROUTES.reveal },
-      { label: 'Hire announcement', icon: 'check', href: ROUTES.hire },
-      { label: 'Live counter', icon: 'grid', href: ROUTES.counter },
-    ]],
-    ['Pop-ups', [
-      m('filters', 'Filters', 'filter'),
-      m('rules', 'How Credits work', 'coin'),
-      m('badge', 'Recruiter badge', 'star'),
-      m('fit', 'Match breakdown', 'pair'),
-      m('jd', 'Job description', 'file'),
-      m('report', 'Report an account', 'flag'),
     ]],
   ],
   employer: [
     ['The app', [
-      { label: 'Discover', icon: 'discover', href: ROUTES.discover },
       { label: 'Post a job', icon: 'plus', href: ROUTES.postJob },
+      { label: 'Discover', icon: 'discover', href: ROUTES.discover },
       { label: 'My jobs', icon: 'file', href: ROUTES.appJobs },
       { label: 'Requests', icon: 'swap', href: ROUTES.requests },
       { label: 'Matches', icon: 'pair', href: ROUTES.matches },
       { label: 'Chat', icon: 'chat', href: ROUTES.chat },
-      { label: 'Blogs', icon: 'edit', href: ROUTES.blogs },
+      ...(FEATURES.blogs ? [{ label: 'Blogs', icon: 'edit' as IconName, href: ROUTES.blogs }] : []),
       { label: 'Account', icon: 'user', href: ROUTES.account },
-    ]],
-    ['Screens', [
-      { label: 'Candidate profile', icon: 'grid', href: ROUTES.profile('aarav') },
-      { label: 'Match reveal', icon: 'star', href: ROUTES.reveal },
-      { label: 'Hire announcement', icon: 'check', href: ROUTES.hire },
-      { label: 'Badge unlocked', icon: 'star', href: ROUTES.tier },
-      { label: 'Live counter', icon: 'grid', href: ROUTES.counter },
-    ]],
-    ['Pop-ups', [
-      m('filters', 'Filters', 'filter'),
-      m('rules', 'How Credits work', 'coin'),
-      m('fit', 'Match breakdown', 'pair'),
-      m('notes', 'Private notes', 'note', ROUTES.matches),
-      m('meeting', 'Schedule a meeting', 'cal', ROUTES.chat),
-      m('report', 'Report an account', 'flag'),
     ]],
   ],
 };

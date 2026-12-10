@@ -51,34 +51,9 @@ export interface SentRequest {
   status?: 'pending' | 'declined' | 'expired';
 }
 
-export const FILTERS: Record<'candidate' | 'employer', Array<[string, string[]]>> = {
-  candidate: [
-    ['Sector', ['Media and Creative', 'Marketing', 'Finance', 'Technology']],
-    ['Work location', ['Hybrid', 'On-site', 'Remote']],
-    ['City', ['Mumbai', 'Delhi (coming soon)', 'Bengaluru (coming soon)', 'Pune (coming soon)']],
-    ['Contract type', ['Full-time', 'Part-time', 'Contract', 'Freelance']],
-    ['Work period', ['Start immediately', 'Start within 30 days', 'Short term (under 3 months)', '3 to 6 months', '6 to 12 months', 'Long term or permanent']],
-    ['Company size', ['Startup', 'Small', 'Mid-size', 'Large']],
-    ['Badge', ['Newcomer', 'Active', 'Trusted', 'Top Recruiter', 'Elite']],
-  ],
-  employer: [
-    ['Sector', ['Design and Creative', 'Marketing', 'Technology', 'Finance']],
-    ['Work location', ['Hybrid', 'On-site', 'Remote', 'Open to relocate']],
-    ['City of work', ['Mumbai', 'Delhi (coming soon)', 'Bengaluru (coming soon)', 'Pune (coming soon)']],
-    ['Contract type', ['Full-time', 'Part-time', 'Freelance', 'Internship']],
-    ['Referral', ['Referred only', 'Not referred']],
-    ['Availability', ['Immediately', 'Within 30 days', 'Within 60 days']],
-  ],
-};
-
-export const FILTER_SEARCH = {
-  professions: ['Product Designer', 'UX Designer', 'UI Designer', 'UX Researcher', 'Graphic Designer', 'Motion Designer', 'Brand Designer', 'Illustrator', 'Art Director', 'Creative Director', 'Copywriter', 'Content Writer', 'Editor', 'Journalist', 'Video Editor', 'Photographer', 'Animator', '3D Artist', 'Interior Designer', 'Fashion Designer', 'Architect', 'Brand Strategist', 'Marketing Manager', 'Social Media Manager', 'Performance Marketer', 'SEO Specialist', 'PR Executive', 'Sales Executive', 'Business Development', 'Account Manager', 'Product Manager', 'Project Manager', 'Software Engineer', 'Frontend Developer', 'Backend Developer', 'Data Analyst', 'Data Scientist', 'Business Analyst', 'QA Engineer', 'DevOps Engineer', 'Accountant', 'Chartered Accountant', 'Financial Analyst', 'HR Executive', 'Recruiter', 'Operations Manager', 'Customer Support', 'Teacher', 'Event Manager', 'Legal Associate'],
-  sectors: ['Advertising', 'Architecture', 'Consulting', 'E-commerce', 'Edtech', 'Education', 'Fashion', 'Fintech', 'Food and Beverage', 'Gaming', 'Government', 'Healthcare', 'Hospitality', 'Legal', 'Logistics', 'Manufacturing', 'Media', 'Non-profit', 'Real estate', 'Retail', 'Sports', 'Travel'],
-  cities: ['Mumbai', 'Navi Mumbai', 'Thane', 'Delhi', 'Gurugram', 'Noida', 'Bengaluru', 'Pune', 'Hyderabad', 'Chennai', 'Kolkata', 'Ahmedabad', 'Jaipur', 'Kochi', 'Chandigarh', 'Goa', 'Indore', 'Lucknow'],
-};
-
-/** Salary filter slider: ₹ lakh per year. */
-export const SALARY = { lo: 0, hi: 60, step: 0.5, def: { candidate: { min: 8, max: 24, neg: false }, employer: { min: 10, max: 30, neg: false } } };
+/** Pay filter slider of job seekers: ₹ lakh per year. The default (from 0, no maximum) filters nothing. `hi` is only
+ *  the fallback top: the pop-up uses the best-paid job in the deck (deck-filter.ts payCeiling). */
+export const SALARY = { lo: 0, hi: 60, step: 0.5, def: { candidate: { min: 0, max: 60, neg: true }, employer: { min: 0, max: 60, neg: true } } };
 
 /** Recruiter reputation tiers: [Credits from, name]. */
 export const REP_TIERS: Array<[number, string]> = [[0, 'Newcomer'], [10, 'Active'], [30, 'Trusted'], [50, 'Top Recruiter'], [100, 'Elite']];
@@ -120,21 +95,3 @@ export const REFERRALS: Record<string, Array<[string, string, string, string]>> 
 
 /** A job description of the demo company: [title, details, pay, what it covers, what is expected]. */
 export type RoleRow = [string, string, string, string, string];
-
-export const ROLES_SEED: RoleRow[] = [
-  ['Product Designer', 'Full-time · Mumbai · Hybrid (3 days in office)', '₹12–16 LPA',
-    "We are hiring a product designer to own end-to-end design for two client products: a retail banking app and a consumer health platform. You will work directly with the client's product managers and our two engineers, not through layers.\n\n• Turn briefs into flows, wireframes and high-fidelity screens in Figma\n• Run quick usability tests with 5 to 8 users every sprint and act on what you find\n• Build and maintain the design system for each client\n• Present your decisions to clients every second Thursday and take their feedback\n• Hand over clean files and sit with engineers through build\n• Mentor one junior designer\n\nHours: 10am to 6:30pm, Monday to Friday. Occasional evening calls with clients abroad. Probation: 3 months. Notice period: 30 to 60 days is fine. Benefits: health cover for you and family, 24 paid leave days, a learning budget of ₹30,000 a year.",
-    '• 3 to 6 years of shipped product design work, with at least two products live\n• A portfolio of 2 to 3 case studies that show the problem, your process and the result\n• Strong Figma skills: components, variants, auto layout, prototyping\n• Comfort with research basics: interviews, usability tests, simple surveys\n• Clear written and spoken English. You explain choices in plain words\n• Good to have: fintech or health experience, basic knowledge of accessibility\n\nHiring steps: portfolio review, a 45-minute conversation, a paid 3-hour design exercise (₹3,000), a final chat with the founder. We answer every request within 48 hours.'],
-  ['Design Intern', '6 months · Mumbai, in office', '₹25,000 / month',
-    'A paid internship on live client work. You will join the design team for six months and be given real tasks from week two.\n\n• Prepare and clean Figma files, export assets and keep libraries tidy\n• Design smaller screens and components under a senior designer\n• Help run usability tests: recruit users, take notes, summarise findings\n• Make social and presentation graphics for the studio\n• Sit in on client calls and write the follow-up notes\n\nHours: 10am to 6pm, Monday to Friday, in office. A mentor is assigned on day one with a weekly 30-minute one-to-one. A certificate and a written reference are given at the end. The best interns are offered a full-time rôle. Stipend is paid on the 1st of every month.',
-    '• Currently studying, or recently graduated, in design, architecture, fine arts or a related field\n• A portfolio with at least 3 pieces, from coursework or personal projects\n• Working knowledge of Figma. Basic Photoshop or Illustrator is a plus\n• Curiosity, a habit of asking questions, and the patience to redo work\n• Available for the full 6 months, starting within 30 days\n\nNo prior work experience needed. If your college requires a letter or form for internships, we will sign it.'],
-  ['Motion Designer', 'Contract · Mumbai, remote (2 shoot days in studio per month)', '₹65,000–90,000 / month',
-    'A 6-month renewable contract to animate brand and social work for product launches and campaigns. You will take a job from storyboard to final export and own the motion language for two brands.\n\n• Storyboard and animate 15 to 60 second videos for Instagram, YouTube and ads\n• Build reusable motion templates so the team can swap text and images\n• Sync animation to voice-over, music and sound effects\n• Export in the right formats for each platform and client\n• Deliver 6 to 8 videos a month, with two rounds of revisions each\n• Work with our editor and a freelance sound designer\n\nHours are flexible. You are measured on delivery dates, not on being online. Invoices are cleared within 15 days. A laptop and the Adobe licence are provided if you need them.',
-    '• 3 or more years of professional motion work\n• Fluency in After Effects. Premiere Pro and Illustrator for supporting work\n• A reel under 90 seconds that shows pacing, timing and typography\n• An eye for brand, with the ability to follow a style guide closely\n• Good to have: Cinema 4D or Blender for simple 3D, basic sound editing\n• Reliable with deadlines and clear about what is possible in the time\n\nHiring steps: reel review, a 30-minute call, a paid 5-hour test (₹4,000) with a short storyboard to animate.'],
-];
-
-/** Signed-in user's demo identity until the profile API exists. */
-export const ME = {
-  candidate: { ini: 'IV', name: 'Ishaan Verma', line: 'Product Designer · Mumbai', menu: 'Job seeker', invite: 'ishaan-v' },
-  employer: { ini: 'RK', name: 'Riya Kapoor', line: 'Founder · Studio Meraki', menu: 'Recruiter', invite: 'riya-k' },
-};

@@ -8,7 +8,7 @@ import { errMsg } from '@/services/api-client';
 import type { ApiResponse, OnboardingStatus } from '@/types/api';
 import { sleep } from '@/lib/utils';
 import { DOC_STEP, IDENTITY_KEYS, type StepKey } from '../lib/flow';
-import { aadhaarError, emailError, fileError, formatAadhaar, FREE_MAIL, nameError } from '../lib/validators';
+import { emailError, fileError, FREE_MAIL, nameError } from '../lib/validators';
 import { DemoCode } from '@/features/auth/components/DemoCode';
 import { checkDocuments, rememberDocuments } from '../lib/document-check';
 
@@ -25,6 +25,9 @@ const UPLOAD: Partial<Record<StepKey, [string[], number, number, string, string]
   i3: [['pdf', 'doc', 'docx'], 5, 1, '.pdf,.doc,.docx', 'PDF, DOC or DOCX, up to 5 MB.'],
   f2: [IMG_PDF, 10, 6, ACCEPT_IMG_PDF, 'PDF, JPG or PNG, up to 10 MB each.'],
 };
+
+/** Identity: one photo of the front of the Aadhaar card (backend constant.IDENTITY). */
+const AADHAAR: [string[], number, number, string, string] = [['jpg', 'jpeg', 'png'], 5, 1, '.jpg,.jpeg,.png', 'JPG or PNG, up to 5 MB.'];
 
 const DONE_MSG: Partial<Record<StepKey, string>> = {
   inst: 'Institution proof received',
@@ -114,12 +117,14 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
     }
 
     if (identity) {
-      // The Aadhaar number is checked here only; it is never sent to the server.
-      const m = nameError(val('name'), 'your name as on Aadhaar') || aadhaarError(val('aadhaar'));
+      // The photo goes to the server only to be read by Digio; nothing from the card is saved.
+      const m = nameError(val('aadhaarName'), 'your name as on your Aadhaar card') || fileError(f1.current?.files, AADHAAR[0], AADHAAR[1], AADHAAR[2]);
       if (m) return fail(m);
-      setBusy('Uploading…');
-      const last4 = val('aadhaar').replace(/\s/g, '').slice(-4);
-      return done(await onboardingService.identity(), 'Identity verified · Aadhaar ending ' + last4);
+      setBusy('Checking your Aadhaar…');
+      const fd = new FormData();
+      fd.append('aadhaar_name', val('aadhaarName').trim().replace(/\s+/g, ' '));
+      fd.append('aadhaar_front', f1.current!.files![0]);
+      return done(await onboardingService.identity(fd), 'Identity verified');
     }
 
     if (k === 'f1') {
@@ -275,10 +280,13 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
   if (identity)
     return (
       <>
-        <Title a="Identity" b={idMatch ? 'match' : 'verification'} sub="Through DigiLocker" />
-        <Field label="Name as on Aadhaar" placeholder="Full name" autoComplete="off" value={val('name')} onChange={set('name')} />
-        <Field label="Aadhaar number" placeholder="0000 0000 0000" inputMode="numeric" maxLength={14} autoComplete="off" value={val('aadhaar')} onChange={(e) => setV((x) => ({ ...x, aadhaar: formatAadhaar(e.target.value) }))} />
-        {actions('Authorise through DigiLocker')}
+        <Title a="Identity" b={idMatch ? 'match' : 'verification'} sub="A photo of the front of your Aadhaar card" />
+        <Field label="Name as on Aadhaar card" placeholder="Full name, exactly as printed" autoComplete="off" value={val('aadhaarName')} onChange={set('aadhaarName')} />
+        {fileField('Aadhaar card (front)', f1, false, AADHAAR)}
+        <div className="note" style={{ marginBottom: 12 }}>
+          Type your full name exactly as it is printed on the card. The photo is only read to confirm who you are: we don&apos;t keep it or your Aadhaar number.
+        </div>
+        {actions('Verify identity')}
       </>
     );
 

@@ -1,0 +1,20 @@
+$kind: http-request
+description: |-
+  Job seekers for one of my jobs. No open job → browse mode. Saves candidate_id.
+method: GET
+url: '{{base_url}}/api/v1/matching/deck'
+order: 1000
+queryParams:
+  - key: job_id
+    value: '{{my_job_id}}'
+    description: 'which of my jobs (newest open job when left out)'
+    disabled: true
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('code 1', () => pm.expect(body.code).to.eql(1));
+      const card = ((body.data && body.data.cards) || [])[0];
+      if (card && card.candidate_id) pm.collectionVariables.set('candidate_id', String(card.candidate_id));
+      if (body.data && body.data.job_id) pm.collectionVariables.set('my_job_id', String(body.data.job_id));

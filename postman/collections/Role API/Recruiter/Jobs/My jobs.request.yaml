@@ -1,0 +1,17 @@
+$kind: http-request
+description: |-
+  Open jobs with their pending requests.
+method: GET
+url: '{{base_url}}/api/v1/jobs/mine'
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('code 1', () => pm.expect(body.code).to.eql(1));
+      const list = (body.data && body.data.jobs) || [];
+      if (list.length && list[0].id != null) {
+        pm.collectionVariables.set('my_job_id', String(list[0].id));
+        console.log('my_job_id =', list[0].id);
+      }

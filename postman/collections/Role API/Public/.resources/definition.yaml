@@ -1,0 +1,7 @@
+$kind: collection
+name: 'Public'
+order: 1000
+description: |-
+  No login token: health, auth, the guest job listing and the client's attestation page.
+auth:
+  type: noauth

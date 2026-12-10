@@ -394,7 +394,8 @@ CREATE TABLE matches (
     job_id        BIGINT NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
     request_id    BIGINT REFERENCES match_requests (id) ON DELETE SET NULL,
     fit_score     SMALLINT CHECK (fit_score BETWEEN 0 AND 100),
-    status        VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
+    -- hired = marked hired (the chat stays open); closed = Not selected (read-only) or the other account is gone
+    status        VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed', 'hired')),
     -- Chat: the thread's last message, and how far each side has read (unread = the other side's messages after it)
     last_message_id   BIGINT,
     last_message_at   TIMESTAMPTZ,
@@ -419,8 +420,9 @@ CREATE TABLE chat_messages (
     id                   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     match_id             BIGINT NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
     sender_id            BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    kind                 VARCHAR(8) NOT NULL CHECK (kind IN ('text', 'file', 'resume')),
-    body                 VARCHAR(2000),                 -- text
+    -- event = a note written by rôle.: body hired | not_hired | confirmed | meeting_proposed:<id> | meeting_confirmed:<id>
+    kind                 VARCHAR(8) NOT NULL CHECK (kind IN ('text', 'file', 'resume', 'event')),
+    body                 VARCHAR(2000),                 -- text, or the event
     file_name            VARCHAR(256),
     file_type            VARCHAR(8) CHECK (file_type IN ('pdf', 'jpg', 'png', 'doc', 'docx')),
     file_size            INT,
@@ -431,13 +433,28 @@ CREATE TABLE chat_messages (
     created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chat_messages_content CHECK (
-        (kind = 'text' AND body IS NOT NULL)
+        (kind IN ('text', 'event') AND body IS NOT NULL)
         OR (kind = 'file' AND file_name IS NOT NULL AND (stored_name IS NOT NULL OR cloudinary_public_id IS NOT NULL))
         OR kind = 'resume')
 );
 -- A thread page (newest first, or newer than an id) and the unread count both walk this index
 CREATE INDEX idx_chat_messages_match ON chat_messages (match_id, id);
 CREATE TRIGGER trg_chat_messages_updated_at BEFORE UPDATE ON chat_messages FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ---------- meetings: the recruiter sends date and time options in a chat, the job seeker picks one ----------
+-- options = [{ "date": "2026-12-10", "times": ["10:00", "14:00"] }] (India time). starts_at = the slot picked
+CREATE TABLE meetings (
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    match_id      BIGINT NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+    proposed_by   BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    options       JSONB NOT NULL,
+    status        VARCHAR(16) NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'confirmed')),
+    starts_at     TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_meetings_match ON meetings (match_id);
+CREATE TRIGGER trg_meetings_updated_at BEFORE UPDATE ON meetings FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- ---------- profile_files: files a job seeker attaches to their card ----------
 -- purpose proof = proof for an experience / education / certification entry ("Add proof"; checked by the team);
@@ -479,3 +496,12 @@ CREATE TABLE reports (
 CREATE UNIQUE INDEX uq_reports_open ON reports (reporter_id, reported_user_id) WHERE status = 'open' AND reported_user_id IS NOT NULL;
 CREATE INDEX idx_reports_status ON reports (status, created_at DESC);
 CREATE TRIGGER trg_reports_updated_at BEFORE UPDATE ON reports FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ---------- saved_jobs: a job seeker saved a job (Jobs → Saved), the same on every device ----------
+CREATE TABLE saved_jobs (
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    candidate_id  BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    job_id        BIGINT NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX uq_saved_jobs ON saved_jobs (candidate_id, job_id);

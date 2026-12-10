@@ -206,6 +206,10 @@ export function ChatMenuModal({ arg }: ModalProps) {
         <div className="t">{hasNote ? 'View or edit note' : 'Add a note'}</div>
         <div className="s">Private to you. Nobody else sees it.</div>
       </button>
+      <button className="opt" onClick={() => openModal('report', x.id)}>
+        <div className="t">Report this account</div>
+        <div className="s">Fees asked, a fake job or abuse. Our team reviews every report.</div>
+      </button>
       <button className="btn line full" onClick={closeModal}>
         Cancel
       </button>
@@ -257,7 +261,10 @@ export function CreditLimitModal() {
         ))}
       </div>
       <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
-        The list resets every Monday.
+        The list resets every Monday.{' '}
+        <button className="link" style={{ fontSize: 12.5 }} onClick={() => openModal('rules')}>
+          How Credits work
+        </button>
       </p>
       <div className="row mt16" style={{ gap: 10 }}>
         <button className="btn clay grow" onClick={() => save(v)}>

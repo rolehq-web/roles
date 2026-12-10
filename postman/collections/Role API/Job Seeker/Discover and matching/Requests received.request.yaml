@@ -1,0 +1,18 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/api/v1/matching/requests?box=received'
+order: 5000
+queryParams:
+  - key: box
+    value: 'received'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('code 1', () => pm.expect(body.code).to.eql(1));
+      const list = (body.data && body.data.requests) || [];
+      if (list.length && list[0].id != null) {
+        pm.collectionVariables.set('request_id', String(list[0].id));
+        console.log('request_id =', list[0].id);
+      }

@@ -1,0 +1,5 @@
+$kind: collection
+name: 'Resumes'
+order: 3000
+description: |-
+  Upload is 3 steps: Upload signature → POST the file to Cloudinary's upload_url (outside this API) → Save uploaded resume with Cloudinary's answer.

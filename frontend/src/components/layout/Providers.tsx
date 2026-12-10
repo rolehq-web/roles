@@ -6,6 +6,8 @@ import { useApp } from '@/store/app-store';
 import { useSession } from '@/store/session-store';
 import { Toaster } from '@/components/ui/Toaster';
 import { ModalRoot } from '@/components/modals/ModalRoot';
+import { useJobs } from '@/features/jobs/store';
+import { lsRemove } from '@/lib/storage';
 
 /* Rows and option cards flash clay for a moment before their click runs. */
 const BARS = '.opt,.rolerow,button.vrow,button.req,.jrow';
@@ -21,7 +23,11 @@ export function Providers({ children }: { children: ReactNode }) {
 
   // read the saved session once the page is on screen (see skipHydration in session-store)
   useEffect(() => {
-    void useSession.persist.rehydrate();
+    void Promise.resolve(useSession.persist.rehydrate()).then(() => {
+      // the job seeker's saved and applied jobs come from the server; older versions kept data in the browser
+      lsRemove('role_saved', 'role_applied', 'role_jobs', 'role_rem', 'role_subs', 'role_blogs', 'role_blogs_seeded', 'role_company', 'role_company_industry', 'role_company_size');
+      void useJobs.getState().loadPersonal();
+    });
   }, []);
 
   useEffect(() => {

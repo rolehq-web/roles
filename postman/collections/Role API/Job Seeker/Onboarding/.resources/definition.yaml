@@ -1,0 +1,7 @@
+$kind: collection
+name: 'Onboarding'
+order: 1000
+description: |-
+  Verification, in order:
+  institution → candidate type → identity → the type's steps → Submit.
+  full_time: employment, resume_docs · freelancer: client attestation, case_studies · intern: resume.

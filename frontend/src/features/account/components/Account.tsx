@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/ui/Loader';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ROUTES } from '@/constants/routes';
@@ -9,17 +10,18 @@ import { openModal, toast } from '@/store/ui-store';
 import { useApp, creditsResetText } from '@/store/app-store';
 import { useMe } from '@/features/app/hooks';
 import { RepBadge } from '@/features/app/components/badges';
-import { MY_RECRUITER_CREDITS, repTier } from '@/features/app/lib/reputation';
+import { repTier } from '@/features/app/lib/reputation';
+import { useMyRecruiterCredits } from '@/features/app/lib/my-credits';
 import { logout } from '@/features/auth/actions';
 import { verificationDue } from '@/features/onboarding/components/VerificationBanner';
 import { accountService } from '@/services/account.service';
 import { errMsg } from '@/services/api-client';
 import type { AccountSettings } from '@/types/api';
+import { FEATURES } from '@/constants/features';
 
 /** Ghost mode switch (saved on the account): job seekers hide from every deck; recruiters pause hiring. */
 function GhostMode({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   const emp = useRole() === 'employer';
-  const setGhostE = useApp((s) => s.setGhostE);
   const set = useApp((s) => s.set);
   const [busy, setBusy] = useState(false);
   const change = async (v: boolean) => {
@@ -29,9 +31,8 @@ function GhostMode({ on, onChange }: { on: boolean; onChange: (v: boolean) => vo
     setBusy(false);
     if (j.code !== 1 || !j.data) return toast(errMsg(j));
     onChange(j.data.ghost_mode);
-    // the demo deck and chats follow the saved value
-    if (emp) setGhostE(j.data.ghost_mode);
-    else set((d) => void (d.ghost = j.data!.ghost_mode));
+    const saved = j.data.ghost_mode;
+    set((d) => void (emp ? (d.ghostE = saved) : (d.ghost = saved)));
   };
   return (
     <div className="panel" style={{ marginBottom: 20 }}>
@@ -39,9 +40,7 @@ function GhostMode({ on, onChange }: { on: boolean; onChange: (v: boolean) => vo
         <div>
           <div style={{ fontWeight: 600, fontSize: 16 }}>Ghost mode</div>
           <div className="sub" style={{ fontSize: 13.5, maxWidth: 380 }}>
-            {emp
-              ? 'Not hiring right now? Your company drops out of Discovery and you take no Credit penalties while it is on. Chats keep working. Candidates are told you are not hiring at the moment.'
-              : 'Hide your profile from every deck. You can still log in and chat with your matches. Switch it off any time.'}
+            {emp ? 'Not hiring? Leave Discover without losing Credits. Chats keep working.' : 'Hide your profile from every deck. Chats keep working.'}
           </div>
         </div>
         <div className="seg" aria-busy={busy}>
@@ -53,7 +52,7 @@ function GhostMode({ on, onChange }: { on: boolean; onChange: (v: boolean) => vo
           </button>
         </div>
       </div>
-      {on && <div className="note mt12">{emp ? 'Ghost mode is on. The 15 day clock on waiting requests keeps running, but you lose no Credits.' : 'Ghost mode is on. Switching it off restarts your inactivity count.'}</div>}
+      {on && <div className="note mt12">{emp ? 'On. Waiting requests still expire after 15 days.' : 'On. You are hidden from every deck.'}</div>}
     </div>
   );
 }
@@ -62,6 +61,7 @@ function CreditsCard() {
   const router = useRouter();
   const role = useRole();
   const credits = useApp((s) => s.credits);
+  const recCredits = useMyRecruiterCredits();
   if (role === 'candidate')
     return (
       <div className="ccard mt16">
@@ -79,15 +79,17 @@ function CreditsCard() {
         <p className="sub mt12" style={{ fontSize: 13 }}>
           Resets {creditsResetText()}. Your free Credits expire at the end of your week. Invite Credits are used once they run out.
         </p>
-        <button className="btn clay full mt16" onClick={() => router.push(ROUTES.invite)}>
-          Invite a friend, earn 2 Credits
-        </button>
+        {FEATURES.invite && (
+          <button className="btn clay full mt16" onClick={() => router.push(ROUTES.invite)}>
+            Invite a friend, earn 2 Credits
+          </button>
+        )}
         <p className="sub mt12" style={{ fontSize: 13 }}>
           Browsing is free and unlimited. Only a request uses a Credit.
         </p>
       </div>
     );
-  const t = repTier(MY_RECRUITER_CREDITS);
+  const t = repTier(recCredits);
   return (
     <div className="ccard mt16">
       <div className="eyebrow row" style={{ gap: 8 }}>
@@ -95,11 +97,11 @@ function CreditsCard() {
         Your Credits
       </div>
       <div className="big mt8">
-        {MY_RECRUITER_CREDITS}
+        {recCredits}
         <small>live</small>
       </div>
       <div className="row mt12" style={{ gap: 12 }}>
-        <RepBadge n={MY_RECRUITER_CREDITS} />
+        <RepBadge n={recCredits} />
         <span className="sub" style={{ fontSize: 13.5 }}>
           {t.left} more Credits to reach {t.next}
         </span>
@@ -110,9 +112,11 @@ function CreditsCard() {
       <button className="btn line full mt16" onClick={() => openModal('rules')}>
         What earns and costs Credits
       </button>
-      <button className="btn line full mt12" onClick={() => router.push(ROUTES.invite)}>
-        Invite a friend
-      </button>
+      {FEATURES.invite && (
+        <button className="btn line full mt12" onClick={() => router.push(ROUTES.invite)}>
+          Invite a friend
+        </button>
+      )}
       <p className="sub mt12" style={{ fontSize: 13 }}>
         Candidates see this badge on your company profile and card.
       </p>
@@ -209,26 +213,26 @@ export function Account() {
             </div>
             <div className="h-m mt16">{me.name}</div>
             <div className="sub">{line || '\u00a0'}</div>
-            <div className="mt12">{st ? <VerificationBadge status={v} /> : <span className="muted">Loading…</span>}</div>
+            <div className="mt12">{st ? <VerificationBadge status={v} /> : <Loader variant="inline" label="Loading…" />}</div>
           </div>
           <CreditsCard />
         </div>
         <div>
-          {st ? <GhostMode on={st.ghost_mode} onChange={(on) => setSt({ ...st, ghost_mode: on })} /> : <div className="panel muted" style={{ marginBottom: 20 }}>Loading your settings…</div>}
+          {st ? <GhostMode on={st.ghost_mode} onChange={(on) => setSt({ ...st, ghost_mode: on })} /> : <div className="panel" style={{ marginBottom: 20 }}><Loader label="Loading your settings…" /></div>}
           <div className="lbl" style={{ color: 'var(--on-ink-3)', marginBottom: 10 }}>
             Profile
           </div>
           {row('Edit profile', editSub, ROUTES.edit, 'edit')}
           {row('Verification', verifySub, ROUTES.verification, 'shield')}
-          {row('Invite a friend', '2 Credits for each friend who verifies', ROUTES.invite, 'user')}
+          {FEATURES.invite && row('Invite a friend', '2 Credits for each friend who verifies', ROUTES.invite, 'user')}
           {cand && row('Resumes', resumeSub || 'Choose which one recruiters see', ROUTES.resumes, 'file')}
-          {cand && row('Hide and block', 'Hide a person or company from your deck', ROUTES.blocks, 'eyeoff')}
+          {cand && FEATURES.hideAndBlock && row('Hide and block', 'Hide a person or company from your deck', ROUTES.blocks, 'eyeoff')}
           {row('Warnings and suspension', 'What each warning means and what comes next', ROUTES.warnings, 'flag')}
           {row('Manage account', 'Change email or phone, or delete your account', ROUTES.manage, 'user')}
           <div className="lbl" style={{ color: 'var(--on-ink-3)', margin: '20px 0 10px' }}>
             Support
           </div>
-          {row('Help center', 'Live chat, email and our fraud commitment', ROUTES.help, 'help')}
+          {row('Help center', 'Email, appeals and our fraud commitment', ROUTES.help, 'help')}
           <div className="mt16 row">
             <button className="link" style={{ color: 'var(--clay-light)' }} onClick={logout}>
               Log out

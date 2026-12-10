@@ -1,0 +1,7 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/api/v1/onboarding/client-attestation/answer?token={{attestation_token}}'
+order: 1000
+queryParams:
+  - key: token
+    value: '{{attestation_token}}'

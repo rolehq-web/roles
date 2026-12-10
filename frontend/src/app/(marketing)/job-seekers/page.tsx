@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: 'For job seekers' };
 export default function JobSeekersPage() {
   return (
     <>
-      <PageHead eyebrow="For job seekers" title={<>Get found by <em className="c">real</em> companies</>} sub="Every company on rôle. is checked before it can post a job or reach you." />
+      <PageHead back={ROUTES.home} eyebrow="For job seekers" title={<>Get found by <em className="c">real</em> companies</>} sub="Every company on rôle. is checked before it can post a job or reach you." />
       <section className="lpsec lpsplit">
         <div>
           <h2 className="h-l">
@@ -21,7 +21,7 @@ export default function JobSeekersPage() {
           </Link>
         </div>
         <ul className="lplist">
-          <CheckItem>Only verified recruiters, so no fake job offers</CheckItem>
+          <CheckItem>Recruiters are verified before they can reach you</CheckItem>
           <CheckItem>See salary, location and notice period up front</CheckItem>
           <CheckItem>Full-time, freelance and internship rôles</CheckItem>
           <CheckItem>Every internship on rôle. pays a stipend</CheckItem>

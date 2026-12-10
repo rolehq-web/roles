@@ -1,0 +1,89 @@
+$kind: collection
+name: rôle. API
+description: |-
+  Backend of rôle. (backend/), every route under /api/v1.
+
+  How to use:
+  1. Pick the "Role Local" environment (or "Role Render") and paste the API_KEY from backend/.env into api_key.
+  2. Run Public > Auth > "Log in job seeker" and "Log in recruiter". They save candidate_token and employer_token.
+  3. Every request in Job Seeker uses candidate_token, every request in Recruiter uses employer_token.
+
+  The collection script adds the api-key header (and Accept-Language from lang) to every request.
+  List requests save the first id they get (job_id, match_id, request_id, ...) for the requests after them.
+
+  Answers are { code, message, data }: code 1 success, 0 error (HTTP 200), 2 validation error,
+  3 no data, -1 bad api-key / token (HTTP 401).
+
+  Careful: local and Render use the same Neon database. Everything you send here is live data.
+  Sign up only temporary accounts and delete them afterwards (Account > Delete account).
+auth:
+  type: noauth
+variables:
+  - key: candidate_device_uid
+    value: postman-candidate
+    description: Sent with Log in job seeker; the same id updates the same device row instead of adding one
+  - key: employer_device_uid
+    value: postman-employer
+  - key: new_full_name
+    value: Postman Tester
+    description: Sign up only
+  - key: new_email
+    value: postman.tester@example.com
+  - key: new_password
+    value: Tester@12345
+  - key: new_country_code
+    value: '+91'
+  - key: new_mobile
+    value: '9876500001'
+  - key: sms_otp
+    value: '123456'
+    description: Filled by Send phone code when the server is not in production
+  - key: email_otp
+    value: '123456'
+  - key: job_id
+    value: '1'
+    description: Filled by Guest jobs > List jobs and the decks
+  - key: my_job_id
+    value: '1'
+    description: A recruiter's own job, filled by Recruiter > Jobs > My jobs / Post a job
+  - key: candidate_id
+    value: '1'
+    description: Filled by Recruiter > Discover > Deck
+  - key: request_id
+    value: '1'
+  - key: match_id
+    value: '1'
+  - key: pass_id
+    value: '1'
+  - key: message_id
+    value: '1'
+  - key: resume_id
+    value: '1'
+  - key: profile_file_id
+    value: '1'
+  - key: attestation_token
+    value: ''
+    description: The token from the client attestation email link (/attest?token=...)
+scripts:
+  - type: http:beforeRequest
+    language: text/javascript
+    code: |-
+      // server.js checkApi: every request needs the api-key header
+      const apiKey = pm.variables.get('api_key');
+      if (!apiKey) console.warn('api_key is empty: choose the Role Local environment and paste API_KEY from backend/.env');
+      pm.request.headers.upsert({ key: 'api-key', value: apiKey || '' });
+      // Language of message: en / hi / gu
+      const lang = pm.variables.get('lang');
+      if (lang) pm.request.headers.upsert({ key: 'Accept-Language', value: lang });
+  - type: http:afterResponse
+    language: text/javascript
+    code: |-
+      const type = pm.response.headers.get('Content-Type') || '';
+      if (type.includes('application/json')) {
+        const body = pm.response.json();
+        if (body && body.code !== undefined) {
+          pm.test('answer has code and message', () => pm.expect(body).to.have.property('message'));
+          if (body.code === -1) console.warn('code -1: api_key is wrong, or the token is missing / expired. Run Log in again.');
+          if (body.code === 2) console.warn('Validation error:', JSON.stringify(body.data));
+        }
+      }
