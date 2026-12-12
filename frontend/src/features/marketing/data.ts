@@ -4,8 +4,8 @@ import type { IconName } from '@/components/ui/Icon';
 /** EDIT HERE: your real contact details. */
 export const CONTACT = {
   address: 'Add your office address, City, State, PIN',
-  instagram: '#',
-  linkedin: '#',
+  instagram: 'https://www.instagram.com/joinrole/',
+  linkedin: 'https://www.linkedin.com/company/r%C3%B4le/',
 };
 
 export interface BlogPost {
