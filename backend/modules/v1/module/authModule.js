@@ -231,8 +231,11 @@ const authModule = {
             if (!emailOtpId) {
                 return middleware.sendError(res, "rest_email_not_verified", { field: "email" });
             }
-            const mobileOtpId = readVerifiedToken(request.mobile_token, OTP_PURPOSE.SIGNUP, common.hashPhone(country_code, mobile_number));
-            if (!mobileOtpId) {
+            // The SMS code only while constant.PHONE_OTP is on; off, the number is saved unverified
+            const mobileOtpId = constant.PHONE_OTP
+                ? readVerifiedToken(request.mobile_token, OTP_PURPOSE.SIGNUP, common.hashPhone(country_code, mobile_number))
+                : null;
+            if (constant.PHONE_OTP && !mobileOtpId) {
                 return middleware.sendError(res, "rest_mobile_not_verified", { field: "mobile" });
             }
 
@@ -256,16 +259,17 @@ const authModule = {
                     await client.query("ROLLBACK");
                     return middleware.sendError(res, "rest_email_not_verified", { field: "email" });
                 }
-                if (!(await otp.markUsed(mobileOtpId, client))) {
+                if (mobileOtpId && !(await otp.markUsed(mobileOtpId, client))) {
                     await client.query("ROLLBACK");
                     return middleware.sendError(res, "rest_mobile_not_verified", { field: "mobile" });
                 }
 
                 // The mobile number and the email are saved only now, after the codes proved they belong to this user
+                // (the number without a code while constant.PHONE_OTP is off: mobile_verified_at stays empty)
                 const created = await client.query(
                     `INSERT INTO users (role, full_name, email, country_code, mobile_number, password_hash,
                          mobile_verified_at, email_verified_at, onboarding_step, last_login_at)
-                     VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW(), $7, NOW())
+                     VALUES ($1, $2, $3, $4, $5, $6, ${constant.PHONE_OTP ? "NOW()" : "NULL"}, NOW(), $7, NOW())
                      RETURNING id, role, full_name, email, email_verified_at, country_code, mobile_number, onboarding_step,
                                candidate_type, company_type, created_at`,
                     [role, full_name, email, country_code, mobile_number, password_hash, constant.SIGNUP_NEXT_STEP[role]],

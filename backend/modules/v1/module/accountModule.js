@@ -31,12 +31,13 @@ const sendSaveError = (res, where, error) => {
 
 // Checks the code and the password, then saves `fields` on the user (in one transaction with using up the code).
 // Returns the updated user, or { errorKey }
+// purpose = null: no code is checked (Change phone while constant.PHONE_OTP is off), only the password
 const confirmChange = async ({ userId, target_hash, purpose, code, password, fields }) => {
     const passwordError = await checkPassword(userId, password);
     if (passwordError) {
         return { errorKey: passwordError };
     }
-    const otpCheck = await otp.check({ target_hash, purpose, code, user_id: userId });
+    const otpCheck = purpose ? await otp.check({ target_hash, purpose, code, user_id: userId }) : {};
     if (otpCheck.errorKey) {
         return { errorKey: otpCheck.errorKey };
     }
@@ -46,7 +47,7 @@ const confirmChange = async ({ userId, target_hash, purpose, code, password, fie
     const client = await db.connect();
     try {
         await client.query("BEGIN");
-        if (!(await otp.markUsed(otpCheck.otpId, client))) {
+        if (purpose && !(await otp.markUsed(otpCheck.otpId, client))) {
             await client.query("ROLLBACK");
             return { errorKey: "rest_invalid_otp" };
         }
@@ -259,18 +260,29 @@ const accountModule = {
         }
     },
 
-    // "Change phone", part 2: the SMS code and the current password change the account's number
+    // "Change phone", part 2: the SMS code and the current password change the account's number. While
+    // constant.PHONE_OTP is off there is no part 1: the new number (not the current one, not another account's) and
+    // the password are enough, and the number is saved unverified
     async verifyPhone(request, res) {
         const userId = request.loginUser.id;
         const { country_code, mobile_number, otp: code, password } = request.body;
         try {
+            if (!constant.PHONE_OTP) {
+                const user = await loadUser(userId);
+                if (country_code === user.country_code && mobile_number === user.mobile_number) {
+                    return middleware.sendError(res, "rest_mobile_same");
+                }
+                if (!(await common.checkunique("users", { country_code, mobile_number }))) {
+                    return middleware.sendError(res, "rest_user_mobile_already_exists");
+                }
+            }
             const result = await confirmChange({
                 userId,
                 target_hash: common.hashPhone(country_code, mobile_number),
-                purpose: OTP_PURPOSE.PHONE_CHANGE,
+                purpose: constant.PHONE_OTP ? OTP_PURPOSE.PHONE_CHANGE : null,
                 code,
                 password,
-                fields: { country_code, mobile_number, mobile_verified_at: new Date() },
+                fields: { country_code, mobile_number, mobile_verified_at: constant.PHONE_OTP ? new Date() : null },
             });
             if (result.errorKey) {
                 return middleware.sendError(res, result.errorKey);

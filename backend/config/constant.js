@@ -223,6 +223,11 @@ export default {
     },
     // The purposes whose code goes by email (config/mail.js); the rest go by SMS
     EMAIL_OTP_PURPOSES: ["signup_email", "work_email", "forgot_password", "email_change"],
+    // SMS codes for phone numbers. Off (12 Dec 2026, until an SMS provider with DLT registration is set up): sign-up and
+    // "Change phone" take the number without a code, and it is saved unverified (users.mobile_verified_at stays empty).
+    // On: sign-up needs mobile_token from /auth/verify-otp and Change phone needs the SMS code, as before.
+    // Keep in step with PHONE_OTP in frontend/src/constants/features.ts
+    PHONE_OTP: false,
     OTP_EXPIRY_MINUTES: 5,
     OTP_RESEND_SECONDS: 60,     // wait between two codes to one number
     OTP_MAX_PER_HOUR: 5,        // codes to one number per hour

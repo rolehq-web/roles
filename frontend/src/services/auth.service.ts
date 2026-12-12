@@ -10,8 +10,8 @@ export interface SignupBody {
   password: string;
   country_code: string;
   mobile_number: string;
-  /** From /auth/verify-otp with this number (its SMS code) */
-  mobile_token: string;
+  /** From /auth/verify-otp with this number (its SMS code). Only while PHONE_OTP is on */
+  mobile_token?: string;
   is_adult: true;
   accept_terms: true;
   accept_reference_check?: true;

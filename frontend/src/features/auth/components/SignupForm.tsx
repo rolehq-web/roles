@@ -12,7 +12,8 @@ import { errMsg } from '@/services/api-client';
 import { StepBar } from '@/features/onboarding/components/parts';
 import { afterAuth } from '../actions';
 import { usePageRole } from '../hooks';
-import { emptyPhone, PhoneOtpField, type PhoneOtpValue } from './PhoneOtpField';
+import { emptyPhone, PhoneOtpField, phoneNumberError, type PhoneOtpValue } from './PhoneOtpField';
+import { PHONE_OTP } from '@/constants/features';
 import { cleanEmail, EmailOtpField, emptyEmail, type EmailOtpValue } from './EmailOtpField';
 
 function Tick({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
@@ -29,6 +30,7 @@ function Tick({ checked, onChange, children }: { checked: boolean; onChange: (v:
  * Phone sends an SMS code (/auth/send-otp), 2) "Verify" next to each code checks it (/auth/verify-otp) and keeps
  * the token it answers, 3) "Create account" opens only when both are verified and sends both tokens to
  * /auth/signup, which saves the user, the consents and this device's login in one go.
+ * While PHONE_OTP is off the phone has no code: a valid number is enough, and no mobile_token is sent.
  */
 export function SignupForm({ roleParam }: { roleParam: Role | null }) {
   const role = usePageRole(roleParam);
@@ -41,11 +43,14 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   const allTicked = ticks.adult && ticks.terms && (emp || ticks.refs);
-  const phoneVerified = !!phone.token && phone.sentTo === phone.cc + phone.mobile;
+  const phoneVerified = PHONE_OTP ? !!phone.token && phone.sentTo === phone.cc + phone.mobile : !phoneNumberError(phone);
   const emailVerified = !!mail.token && mail.sentTo === cleanEmail(mail.email);
   const ready = allTicked && phoneVerified && emailVerified && !!f.name.trim() && !!f.password;
   // what is still missing, under the button
-  const missing = !emailVerified && !phoneVerified ? 'Verify your email and phone to continue.' : !emailVerified ? 'Verify your email to continue.' : !phoneVerified ? 'Verify your phone to continue.' : '';
+  const phoneMissing = PHONE_OTP ? 'Verify your phone to continue.' : 'Enter your phone number to continue.';
+  const missing = !emailVerified && !phoneVerified
+    ? (PHONE_OTP ? 'Verify your email and phone to continue.' : 'Verify your email and enter your phone number to continue.')
+    : !emailVerified ? 'Verify your email to continue.' : !phoneVerified ? phoneMissing : '';
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -58,7 +63,8 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
       return;
     }
     if (!phoneVerified) {
-      toast('Verify your phone first.', 'Send the SMS code, enter it and press Verify.');
+      if (PHONE_OTP) toast('Verify your phone first.', 'Send the SMS code, enter it and press Verify.');
+      else toast(phoneNumberError(phone));
       return;
     }
     setBusy(true);
@@ -70,7 +76,7 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
       password: f.password,
       country_code: phone.cc,
       mobile_number: phone.mobile,
-      mobile_token: phone.token!,
+      ...(PHONE_OTP ? { mobile_token: phone.token! } : {}),
       is_adult: true,
       accept_terms: true,
       ...(emp ? {} : { accept_reference_check: true as const }),

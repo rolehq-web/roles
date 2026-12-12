@@ -15,7 +15,8 @@ export const accountService = {
   sendEmailCode: (email: string) => api<CodeSent>('POST', '/account/email/send-code', { email }),
   verifyEmail: (email: string, otp: string, password: string) => api<{ user: User }>('POST', '/account/email/verify', { email, otp, password }),
   sendPhoneCode: (country_code: string, mobile_number: string) => api<CodeSent>('POST', '/account/phone/send-code', { country_code, mobile_number }),
-  verifyPhone: (country_code: string, mobile_number: string, otp: string, password: string) =>
-    api<{ user: User }>('POST', '/account/phone/verify', { country_code, mobile_number, otp, password }),
+  /** otp: the SMS code, only while PHONE_OTP is on (off: the new number and the password are enough). */
+  verifyPhone: (country_code: string, mobile_number: string, otp: string | undefined, password: string) =>
+    api<{ user: User }>('POST', '/account/phone/verify', otp ? { country_code, mobile_number, otp, password } : { country_code, mobile_number, password }),
   deleteAccount: (password: string) => api('DELETE', '/account', { password }),
 };

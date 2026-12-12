@@ -23,11 +23,11 @@ const phoneSendCodeSchema = Joi.object({
   mobile_number: phoneNumber.required(),
 });
 
-// "Change phone", part 2: the SMS code + the current password
+// "Change phone", part 2: the SMS code + the current password (only the password while constant.PHONE_OTP is off)
 const phoneVerifySchema = Joi.object({
   country_code: countryCode,
   mobile_number: phoneNumber.required(),
-  otp: otp.required(),
+  otp: constant.PHONE_OTP ? otp.required() : Joi.any().strip(),
   password,
 });
 

@@ -94,6 +94,7 @@ Response `data`:
 - `role`: `candidate` | `employer`
 - `password`: min 1 letter + 1 number
 - `accept_reference_check`: candidate only
+- **While `PHONE_OTP` is off (now):** `mobile_token` is not needed (ignored if sent); the number is saved unverified.
 - `email_token`, `mobile_token`: both required, so the account is created only when the email and the number are
   both verified. Missing, wrong, expired or already used → `code: 0`, `rest_email_not_verified` with
   `data: { "field": "email" }` or `rest_mobile_not_verified` with `{ "field": "mobile" }` (send a new code, verify again).
@@ -229,7 +230,7 @@ Each change asks for the current password. Wrong passwords count towards the log
 | POST `/account/email/send-code` | `{ "email": "new@mail.com" }` | `{ "expires_in_seconds": 300, "resend_after_seconds": 60 }` |
 | POST `/account/email/verify` | `{ "email": "new@mail.com", "otp": "123456", "password": "..." }` | `{ "user": {...} }` |
 | POST `/account/phone/send-code` | `{ "country_code": "+91", "mobile_number": "9876543210" }` | `{ "expires_in_seconds": 300, "resend_after_seconds": 60 }` |
-| POST `/account/phone/verify` | `{ "country_code": "+91", "mobile_number": "...", "otp": "123456", "password": "..." }` | `{ "user": {...} }` |
+| POST `/account/phone/verify` | `{ "country_code": "+91", "mobile_number": "...", "otp": "123456", "password": "..." }` (no `otp` while `PHONE_OTP` is off) | `{ "user": {...} }` |
 | DELETE `/account` | `{ "password": "..." }` | – |
 | GET `/account/settings` | – | `{ "ghost_mode": false, "candidate_type": "full_time", "company_type": null, "verification": { "status": "pending", "due_at": "..." }, "profile": { "status": "published", "headline": "...", "city": "Pune" }, "resumes": { "count": 2, "default_name": "My CV" } }` (`profile` / `resumes` null for recruiters) |
 | PUT `/account/ghost-mode` | `{ "on": true }` | `{ "ghost_mode": true }` |

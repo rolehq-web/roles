@@ -8,7 +8,8 @@ import { accountService } from '@/services/account.service';
 import { errMsg } from '@/services/api-client';
 import { logout } from '@/features/auth/actions';
 import { cleanEmail, EmailOtpField, emptyEmail, type EmailOtpValue } from '@/features/auth/components/EmailOtpField';
-import { emptyPhone, PhoneOtpField, type PhoneOtpValue } from '@/features/auth/components/PhoneOtpField';
+import { emptyPhone, PhoneOtpField, phoneNumberError, type PhoneOtpValue } from '@/features/auth/components/PhoneOtpField';
+import { PHONE_OTP } from '@/constants/features';
 
 const CANCEL_STYLE = { color: 'var(--text)', borderColor: 'rgba(31,41,55,.25)' };
 
@@ -91,11 +92,16 @@ export function ChangePhoneModal() {
 
   const go = async () => {
     setErr('');
-    if (!phone.sentTo || phone.sentTo !== phone.cc + phone.mobile) return setErr('Send the code to your new number first.');
-    if (!/^\d{6}$/.test(phone.otp)) return setErr('Enter the 6 digit code from the SMS.');
+    if (PHONE_OTP) {
+      if (!phone.sentTo || phone.sentTo !== phone.cc + phone.mobile) return setErr('Send the code to your new number first.');
+      if (!/^\d{6}$/.test(phone.otp)) return setErr('Enter the 6 digit code from the SMS.');
+    } else {
+      const wrong = phoneNumberError(phone);
+      if (wrong) return setErr(wrong);
+    }
     if (!password) return setErr('Enter your current password.');
     setBusy(true);
-    const j = await accountService.verifyPhone(phone.cc, phone.mobile, phone.otp, password);
+    const j = await accountService.verifyPhone(phone.cc, phone.mobile, PHONE_OTP ? phone.otp : undefined, password);
     setBusy(false);
     if (j.code !== 1 || !j.data) return setErr(errMsg(j));
     useSession.getState().setUser(j.data.user);
@@ -109,7 +115,7 @@ export function ChangePhoneModal() {
         Change your <em>phone</em>
       </h2>
       <div className="ss">
-        Now: {user?.country_code} {user?.mobile_number}. We send an SMS code to the new number.
+        Now: {user?.country_code} {user?.mobile_number}.{PHONE_OTP ? ' We send an SMS code to the new number.' : ''}
       </div>
       <PhoneOtpField value={phone} onChange={setPhone} label="New phone" send={(cc, m) => accountService.sendPhoneCode(cc, m)} />
       <PasswordField value={password} onChange={setPassword} />

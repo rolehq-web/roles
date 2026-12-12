@@ -23,3 +23,9 @@ export const FEATURES = {
   /** Hire announcement, live counter and the Credit badges (Active, Trusted…). The Verified badge stays */
   celebrations: PREVIEW,
 } as const;
+
+/**
+ * SMS codes for phone numbers (sign-up and Account → Change phone). Off until an SMS provider with DLT registration is
+ * set up: the number is typed without a code and saved unverified. Keep in step with PHONE_OTP in backend/config/constant.js
+ */
+export const PHONE_OTP = false;

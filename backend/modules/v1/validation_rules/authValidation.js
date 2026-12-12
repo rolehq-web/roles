@@ -38,7 +38,8 @@ const signupSchema = Joi.object({
   password: newPassword.required(),
   country_code: countryCode,
   mobile_number: phoneNumber.required(),
-  mobile_token: verifiedToken.required(), // /auth/verify-otp with this number
+  // /auth/verify-otp with this number; not asked while constant.PHONE_OTP is off (the number is saved unverified)
+  mobile_token: constant.PHONE_OTP ? verifiedToken.required() : Joi.any().strip(),
   is_adult: mustAccept, // "I am 18 or older."
   accept_terms: mustAccept, // "I agree to the Terms and the Privacy Policy."
   // "rôle. may contact my former employers or managers…": job seekers only
