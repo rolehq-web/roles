@@ -7,6 +7,7 @@ import { authService } from '@/services/auth.service';
 import { errMsg } from '@/services/api-client';
 import { toast } from '@/store/ui-store';
 import { DemoCode } from './DemoCode';
+import { CodeInput } from './CodeInput';
 
 export interface PhoneOtpValue {
   /** Country code, e.g. "+91". */
@@ -17,9 +18,11 @@ export interface PhoneOtpValue {
   otp: string;
   /** The full number the code was sent to (empty until a code is sent). */
   sentTo: string;
+  /** Sign-up: the token from "Verify" (/auth/verify-otp) for sentTo; empty until verified. */
+  token?: string;
 }
 
-export const emptyPhone = (): PhoneOtpValue => ({ cc: DEFAULT_COUNTRY.dial, iso: DEFAULT_COUNTRY.iso, mobile: '', otp: '', sentTo: '' });
+export const emptyPhone = (): PhoneOtpValue => ({ cc: DEFAULT_COUNTRY.dial, iso: DEFAULT_COUNTRY.iso, mobile: '', otp: '', sentTo: '', token: '' });
 
 /** "98765 43210" for Indian numbers, as typed for the rest. */
 const spaced = (cc: string, m: string) => (cc === '+91' ? m.replace(/(\d{5})(?=\d)/, '$1 ') : m);
@@ -39,17 +42,20 @@ export function useResendWait(): [number, (s: number) => void] {
  * Phone (country picker + number), "Send code" and the SMS code box.
  * The code box opens only after a code is sent; changing the number asks for a new code.
  * `send` sends the code (sign-up by default; the account screen passes its own).
+ * `verifiable` (sign-up): a "Verify" button next to the code; once verified the number is locked until "Change".
  */
 export function PhoneOtpField({
   value,
   onChange,
   send = (cc, m) => authService.sendOtp(cc, m),
   label = 'Phone',
+  verifiable = false,
 }: {
   value: PhoneOtpValue;
   onChange: (v: PhoneOtpValue) => void;
   send?: (cc: string, mobile: string) => Promise<ApiResponse<OtpData & { retry_after_seconds?: number }>>;
   label?: string;
+  verifiable?: boolean;
 }) {
   const [sending, setSending] = useState(false);
   const [wait, setWait] = useResendWait();
@@ -58,6 +64,7 @@ export function PhoneOtpField({
   const { cc, iso, mobile, otp, sentTo } = value;
   const rule = mobileRule(cc);
   const sent = !!sentTo && sentTo === cc + mobile;
+  const verified = verifiable && sent && !!value.token;
   const country = countryFor(cc, iso) || DEFAULT_COUNTRY;
 
   const sendCode = async () => {
@@ -73,7 +80,7 @@ export function PhoneOtpField({
       return;
     }
     setWait(j.data?.resend_after_seconds || 60);
-    onChange({ ...value, sentTo: cc + mobile, otp: '' });
+    onChange({ ...value, sentTo: cc + mobile, otp: '', token: '' });
     setDemoCode(j.data?.demo_code);
     if (j.data?.demo_code) return toast('Testing mode.', 'Use code ' + j.data.demo_code + '.');
     toast('Code sent by SMS.', 'It is valid for ' + Math.round((j.data?.expires_in_seconds || 300) / 60) + ' minutes.');
@@ -85,6 +92,7 @@ export function PhoneOtpField({
         <label htmlFor="suPhone">{label}</label>
         <div className="row phrow" style={{ gap: 8 }}>
           <CountryCodePicker
+            disabled={verified}
             value={country}
             onChange={(c) => {
               setErr('');
@@ -99,41 +107,43 @@ export function PhoneOtpField({
             placeholder={cc === '+91' ? '98765 43210' : 'Mobile number'}
             maxLength={rule.max + 1}
             style={{ flex: 1, minWidth: 0 }}
+            readOnly={verified}
             value={spaced(cc, mobile)}
             onChange={(e) => {
               setErr('');
               onChange({ ...value, mobile: e.target.value.replace(/\D/g, '').slice(0, rule.max) });
             }}
           />
-          <button type="button" className="mini" style={{ flexShrink: 0 }} onClick={sendCode} disabled={sending || wait > 0}>
-            {sending ? 'Sending…' : wait > 0 ? `Resend in ${wait}s` : sent ? 'Resend code' : 'Send code'}
-          </button>
+          {!verified && (
+            <button type="button" className="mini" style={{ flexShrink: 0 }} onClick={sendCode} disabled={sending || wait > 0}>
+              {sending ? 'Sending…' : wait > 0 ? `Resend in ${wait}s` : sent ? 'Resend code' : 'Send code'}
+            </button>
+          )}
         </div>
         {err && (
           <p role="alert" style={{ fontSize: 12.5, marginTop: 6, color: 'var(--red-soft)' }}>
             {err}
           </p>
         )}
-        {sent && !err && !demoCode && (
+        {sent && !err && !demoCode && !verified && (
           <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
             Code sent to {cc} {spaced(cc, mobile)}.
           </p>
         )}
-        {sent && !err && <DemoCode code={demoCode} />}
+        {sent && !err && !verified && <DemoCode code={demoCode} />}
       </div>
-      <div className="fld">
-        <label htmlFor="suOtp">SMS code</label>
-        <input
-          id="suOtp"
-          placeholder={sent ? '6 digit code' : 'Send the code first'}
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          maxLength={6}
-          disabled={!sent}
-          value={otp}
-          onChange={(e) => onChange({ ...value, otp: e.target.value.replace(/\D/g, '') })}
-        />
-      </div>
+      <CodeInput
+        id="suOtp"
+        label="SMS code"
+        sent={sent}
+        otp={otp}
+        onOtp={(o) => onChange({ ...value, otp: o })}
+        verify={verifiable ? () => authService.verifyMobileOtp(cc, mobile, otp) : undefined}
+        verified={verified}
+        verifiedText={`Phone verified: ${cc} ${spaced(cc, mobile)}`}
+        onVerified={(token) => onChange({ ...value, token })}
+        onChangeTarget={() => onChange({ ...value, sentTo: '', otp: '', token: '' })}
+      />
     </>
   );
 }

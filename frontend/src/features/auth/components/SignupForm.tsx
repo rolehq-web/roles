@@ -26,8 +26,9 @@ function Tick({ checked, onChange, children }: { checked: boolean; onChange: (v:
 
 /**
  * Create an account: 1) "Send code" next to Email emails a code (/auth/send-email-otp) and "Send code" next to
- * Phone sends an SMS code (/auth/send-otp), 2) "Create account" sends everything with both codes to /auth/signup,
- * which checks them and saves the user, the consents and this device's login in one go.
+ * Phone sends an SMS code (/auth/send-otp), 2) "Verify" next to each code checks it (/auth/verify-otp) and keeps
+ * the token it answers, 3) "Create account" opens only when both are verified and sends both tokens to
+ * /auth/signup, which saves the user, the consents and this device's login in one go.
  */
 export function SignupForm({ roleParam }: { roleParam: Role | null }) {
   const role = usePageRole(roleParam);
@@ -40,9 +41,11 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   const allTicked = ticks.adult && ticks.terms && (emp || ticks.refs);
-  const codeSent = !!phone.sentTo && phone.sentTo === phone.cc + phone.mobile;
-  const emailCodeSent = !!mail.sentTo && mail.sentTo === cleanEmail(mail.email);
-  const ready = allTicked && codeSent && emailCodeSent && /^\d{6}$/.test(phone.otp) && /^\d{6}$/.test(mail.otp);
+  const phoneVerified = !!phone.token && phone.sentTo === phone.cc + phone.mobile;
+  const emailVerified = !!mail.token && mail.sentTo === cleanEmail(mail.email);
+  const ready = allTicked && phoneVerified && emailVerified && !!f.name.trim() && !!f.password;
+  // what is still missing, under the button
+  const missing = !emailVerified && !phoneVerified ? 'Verify your email and phone to continue.' : !emailVerified ? 'Verify your email to continue.' : !phoneVerified ? 'Verify your phone to continue.' : '';
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -50,20 +53,12 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
       toast('Fill in your name, email and password.');
       return;
     }
-    if (!emailCodeSent) {
-      toast('Send the code to your email first.');
+    if (!emailVerified) {
+      toast('Verify your email first.', 'Send the code, enter it and press Verify.');
       return;
     }
-    if (!/^\d{6}$/.test(mail.otp)) {
-      toast('Enter the 6 digit code from the email.');
-      return;
-    }
-    if (!codeSent) {
-      toast('Send the SMS code to your phone first.');
-      return;
-    }
-    if (!/^\d{6}$/.test(phone.otp)) {
-      toast('Enter the 6 digit code from the SMS.');
+    if (!phoneVerified) {
+      toast('Verify your phone first.', 'Send the SMS code, enter it and press Verify.');
       return;
     }
     setBusy(true);
@@ -71,11 +66,11 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
       role: emp ? 'employer' : 'candidate',
       full_name: f.name.trim(),
       email: cleanEmail(mail.email),
-      email_otp: mail.otp,
+      email_token: mail.token!,
       password: f.password,
       country_code: phone.cc,
       mobile_number: phone.mobile,
-      otp: phone.otp,
+      mobile_token: phone.token!,
       is_adult: true,
       accept_terms: true,
       ...(emp ? {} : { accept_reference_check: true as const }),
@@ -84,7 +79,10 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
     });
     setBusy(false);
     if (j.code !== 1 || !j.data) {
-      const which = j.data?.field === 'email_otp' ? 'Check the code from your email.' : j.data?.field === 'otp' ? 'Check the code from the SMS.' : '';
+      // that one's verification ran out (or the code was used): send a new code and verify again
+      if (j.data?.field === 'email') setMail((m) => ({ ...m, sentTo: '', otp: '', token: '' }));
+      if (j.data?.field === 'mobile') setPhone((p) => ({ ...p, sentTo: '', otp: '', token: '' }));
+      const which = j.data?.field === 'email' ? 'Send a new code to your email.' : j.data?.field === 'mobile' ? 'Send a new SMS code.' : '';
       toast(errMsg(j), which);
       return;
     }
@@ -111,6 +109,7 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
             <Field label="Name" placeholder="Your full name" autoComplete="name" value={f.name} onChange={set('name')} />
             {emp ? (
               <EmailOtpField
+                verifiable
                 value={mail}
                 onChange={setMail}
                 label="Company email"
@@ -118,10 +117,10 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
                 hint={<span style={{ color: 'var(--on-ink-3)' }}>Founder, or no work email yet? Use your regular email.</span>}
               />
             ) : (
-              <EmailOtpField value={mail} onChange={setMail} label="Personal email" placeholder="name@example.com" />
+              <EmailOtpField verifiable value={mail} onChange={setMail} label="Personal email" placeholder="name@example.com" />
             )}
             <Field label="Password" type="password" placeholder="Choose a password" autoComplete="new-password" value={f.password} onChange={set('password')} hint="At least 8 characters, with a letter and a number." />
-            <PhoneOtpField value={phone} onChange={setPhone} />
+            <PhoneOtpField verifiable value={phone} onChange={setPhone} />
             <Tick checked={ticks.adult} onChange={(v) => setTicks((t) => ({ ...t, adult: v }))}>
               I am 18 or older.
             </Tick>
@@ -144,12 +143,17 @@ export function SignupForm({ roleParam }: { roleParam: Role | null }) {
           </div>
           <div className="row mt24">
             <button type="submit" className="btn clay" disabled={!ready || busy}>
-              {busy ? 'Verifying code…' : 'Create account'}
+              {busy ? 'Creating your account…' : 'Create account'}
             </button>
             <Link className="link" style={{ color: 'var(--clay-light)' }} href={`${ROUTES.login}?as=${emp ? 'recruiter' : 'candidate'}`}>
               I already have an account
             </Link>
           </div>
+          {missing && (
+            <p className="muted" style={{ fontSize: 12.5, marginTop: 10, color: 'var(--on-ink-3)' }}>
+              {missing}
+            </p>
+          )}
         </form>
       </div>
     </div>

@@ -15,6 +15,8 @@ import { resumeService } from '@/services/resume.service';
 import { verificationDue } from '@/features/onboarding/components/VerificationBanner';
 import type { Resume, ResumeList, Verification, VerificationStep } from '@/types/api';
 import { accountService } from '@/services/account.service';
+import { LoadingQuote } from '@/components/ui/LoadingQuote';
+import { UploadProgress } from '@/components/ui/UploadProgress';
 
 const Verified = () => (
   <span className="badge ok">
@@ -132,6 +134,7 @@ function UploadResume({ limits, onDone }: { limits: ResumeList['limits']; onDone
   const [name, setName] = useState('');
   const [tags, setTags] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pct, setPct] = useState<number | null>(null); // upload progress 0–100
   const input = useRef<HTMLInputElement>(null);
   const accept = limits.types.map((t) => '.' + t).join(',');
   const typesText = limits.types.map((t) => t.toUpperCase()).join(', ');
@@ -155,8 +158,10 @@ function UploadResume({ limits, onDone }: { limits: ResumeList['limits']; onDone
   const upload = async () => {
     if (!file) return toast('Please choose a file.');
     setBusy(true);
-    const j = await resumeService.upload(file, name.trim(), tags.trim());
+    setPct(0);
+    const j = await resumeService.upload(file, name.trim(), tags.trim(), setPct);
     setBusy(false);
+    setPct(null);
     if (j.code !== 1 || !j.data) return toast(errMsg(j));
     toast(j.message || 'Resume uploaded');
     onDone(j.data);
@@ -202,6 +207,12 @@ function UploadResume({ limits, onDone }: { limits: ResumeList['limits']; onDone
           Cancel
         </button>
       </div>
+      {busy && (
+        <div className="mt16">
+          {pct != null && <UploadProgress percent={pct} />}
+          <LoadingQuote />
+        </div>
+      )}
     </div>
   );
 }

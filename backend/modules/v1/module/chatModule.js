@@ -1,15 +1,19 @@
-// Chat: one thread per match (see database/migrations/010_chat.sql). Only the two sides of a match can read or
-// write it. Messages are text, a file (≤ CHAT.FILE_MB) or the job seeker's resume.
-// The list and the unread counts come from one query: matches keeps the thread's last message and how far each side
+// Chat: one conversation per job seeker + recruiter (see database/migrations/010_chat.sql). A job seeker matched with
+// the same recruiter for two jobs has two matches but one chat: the messages of all their matches are shown together,
+// and a new message goes into their newest open match. Nothing new is stored: a message still belongs to one match.
+// :id in the URLs = any of the pair's match ids; the list answers the oldest one (it never changes).
+// Only the two sides can read or write it. Messages are text, a file (≤ CHAT.FILE_MB) or the job seeker's resume.
+// The list and the unread counts come from one query: matches keeps each match's last message and how far each side
 // has read, so nothing is counted from scratch. The app polls GET /:id/messages?after= while a chat is open.
 import db from "../../../config/db.js";
 import common from "../../../config/common.js";
 import constant from "../../../config/constant.js";
 import cloudinary from "../../../config/cloudinary.js";
+import realtime from "../../../config/realtime.js";
 import middleware from "../../../middleware/middleware.js";
-import { sendDefaultResume, importVerificationResumes } from "./resumeModule.js";
+import { sendDefaultResume, importVerificationResumes, moveLocalResumesToCloudinary } from "./resumeModule.js";
 
-const { ROLES, CHAT, RESUME_STORAGE } = constant;
+const { ROLES, CHAT, RESUME_STORAGE, REALTIME } = constant;
 
 const CONTENT_TYPES = {
     pdf: "application/pdf",
@@ -38,22 +42,45 @@ const messageView = (row, userId) => ({
     created_at: row.created_at,
 });
 
-// The match behind a thread, if the user is one of its two sides. side = candidate | employer
+// The conversation behind :id, if the user is one of its two sides: every match of that job seeker with that
+// recruiter. side = candidate | employer. ids = the pair's match ids (oldest first); id = the oldest (the chat's id);
+// writeId = the newest open match (new messages go there; null = every match is closed, read-only);
+// otherRead = how far the other side has read. lock: the write match's row is locked (FOR UPDATE)
 const loadThread = async (client, userId, matchId, lock = false) => {
     if (!matchId) {
         return null;
     }
-    const result = await client.query(
-        `SELECT id, candidate_id, employer_id, job_id, status, last_message_id, candidate_read_id, employer_read_id
-         FROM matches WHERE id = $1 AND is_deleted = 0 AND (candidate_id = $2 OR employer_id = $2)
-         ${lock ? "FOR UPDATE" : ""}`,
+    const found = await client.query(
+        "SELECT candidate_id, employer_id FROM matches WHERE id = $1 AND is_deleted = 0 AND (candidate_id = $2 OR employer_id = $2)",
         [matchId, userId],
     );
-    const match = result.rows[0];
-    if (!match) {
+    const pair = found.rows[0];
+    if (!pair) {
         return null;
     }
-    return { ...match, side: Number(match.candidate_id) === userId ? ROLES.CANDIDATE : ROLES.EMPLOYER };
+    const result = await client.query(
+        `SELECT id, status, candidate_read_id, employer_read_id FROM matches
+         WHERE candidate_id = $1 AND employer_id = $2 AND is_deleted = 0 ORDER BY id`,
+        [pair.candidate_id, pair.employer_id],
+    );
+    const matches = result.rows;
+    const side = Number(pair.candidate_id) === userId ? ROLES.CANDIDATE : ROLES.EMPLOYER;
+    const open = matches.filter((m) => m.status === "active");
+    const writeId = open.length ? Number(open[open.length - 1].id) : null;
+    if (lock && writeId) {
+        await client.query("SELECT id FROM matches WHERE id = $1 FOR UPDATE", [writeId]);
+    }
+    const otherColumn = side === ROLES.CANDIDATE ? "employer_read_id" : "candidate_read_id";
+    return {
+        id: Number(matches[0].id),
+        ids: matches.map((m) => Number(m.id)),
+        candidate_id: pair.candidate_id,
+        employer_id: pair.employer_id,
+        side,
+        status: writeId ? "active" : "closed",
+        writeId,
+        otherRead: Math.max(0, ...matches.map((m) => Number(m[otherColumn]) || 0)),
+    };
 };
 
 // Saves a message and makes it the thread's last one (one transaction, the match row locked so two messages at the
@@ -67,7 +94,7 @@ const saveMessage = async (userId, matchId, fields) => {
             await client.query("ROLLBACK");
             return { errorKey: "rest_chat_not_found" };
         }
-        if (thread.status !== "active") {
+        if (!thread.writeId) {
             await client.query("ROLLBACK");
             return { errorKey: "rest_chat_closed" };
         }
@@ -76,17 +103,17 @@ const saveMessage = async (userId, matchId, fields) => {
                  stored_name, cloudinary_public_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              RETURNING ${MESSAGE_COLUMNS}`,
-            [matchId, userId, fields.kind, fields.body ?? null, fields.file_name ?? null, fields.file_type ?? null,
+            [thread.writeId, userId, fields.kind, fields.body ?? null, fields.file_name ?? null, fields.file_type ?? null,
                 fields.file_size ?? null, fields.storage ?? null, fields.stored_name ?? null, fields.cloudinary_public_id ?? null],
         );
         const message = saved.rows[0];
         const readColumn = thread.side === ROLES.CANDIDATE ? "candidate_read_id" : "employer_read_id";
         await client.query(
             `UPDATE matches SET last_message_id = $2, last_message_at = $3, ${readColumn} = $2 WHERE id = $1`,
-            [matchId, message.id, message.created_at],
+            [thread.writeId, message.id, message.created_at],
         );
         await client.query("COMMIT");
-        return { message: messageView(message, userId) };
+        return { message: messageView(message, userId), thread, row: message };
     } catch (error) {
         await client.query("ROLLBACK").catch(() => {});
         throw error;
@@ -102,35 +129,79 @@ const previewOf = (row) => {
     return row.body;
 };
 
+// Real time: the new message to both sides (the sender's other tabs and devices too), each with their own `mine`
+const pushMessage = (thread, row) => {
+    for (const userId of [Number(thread.candidate_id), Number(thread.employer_id)]) {
+        realtime.sendTo(userId, { type: "message:new", chat_id: thread.id, message: messageView(row, userId) });
+    }
+};
+
 // ---------- APIs ----------
 
 const chatModule = {
-    // Your chats, newest conversation first: who (the match's card id), the last message and how many are unread.
-    // One query: the last message by its id on matches, the unread count from the (match_id, id) index
+    // A ticket to open the real-time socket (config/realtime.js): { ticket, url, expires_in_seconds }. url = this
+    // server's address as ws(s)://…/ws (BASE_URL when set, otherwise the address this request came to)
+    async realtimeTicket(request, res) {
+        try {
+            const base = (process.env.BASE_URL || `${request.protocol}://${request.get("host")}`).replace(/\/+$/, "");
+            return middleware.sendSuccess(res, "rest_keywords_success", {
+                ticket: realtime.makeTicket(request.loginUser.id, request.loginUser.device_id),
+                url: base.replace(/^http/, "ws") + REALTIME.PATH,
+                expires_in_seconds: REALTIME.TICKET_SECONDS,
+            });
+        } catch (error) {
+            return middleware.sendServerError(res, "chatModule.realtimeTicket", error);
+        }
+    },
+
+    // Your chats, newest conversation first: one per job seeker + recruiter, with every job they matched for, the
+    // last message and how many are unread. One query: each match's last message by its id on matches, the unread
+    // count from the (match_id, id) index, then the pair's matches added up
     async listChats(request, res) {
         const userId = request.loginUser.id;
         try {
             const result = await db.query(
-                `SELECT m.id, m.candidate_id, m.job_id, m.status, m.last_message_at, m.created_at,
+                `WITH mine AS (
+                     SELECT m.id, m.candidate_id, m.employer_id, m.job_id, m.status, m.last_message_id, m.last_message_at,
+                            m.created_at, j.title AS job_title,
+                            (SELECT COUNT(*) FROM chat_messages c
+                             WHERE c.match_id = m.id AND c.is_deleted = 0 AND c.sender_id <> $1
+                               AND c.id > CASE WHEN m.candidate_id = $1 THEN m.candidate_read_id ELSE m.employer_read_id END
+                            )::int AS unread
+                     FROM matches m
+                     LEFT JOIN jobs j ON j.id = m.job_id
+                     WHERE m.is_deleted = 0 AND (m.candidate_id = $1 OR m.employer_id = $1)
+                 ), pairs AS (
+                     SELECT candidate_id, employer_id, MIN(id) AS chat_id, MAX(last_message_id) AS last_message_id,
+                            MAX(COALESCE(last_message_at, created_at)) AS updated_at, SUM(unread)::int AS unread,
+                            BOOL_OR(status = 'active') AS is_open,
+                            json_agg(json_build_object('match_id', id, 'job_id', job_id, 'title', job_title) ORDER BY id) AS jobs
+                     FROM mine GROUP BY candidate_id, employer_id
+                 )
+                 SELECT p.chat_id, p.candidate_id, p.updated_at, p.unread, p.is_open, p.jobs, k.job_id,
                         lm.id AS last_id, lm.sender_id AS last_sender, lm.kind AS last_kind, lm.body AS last_body,
-                        lm.file_name AS last_file_name,
-                        (SELECT COUNT(*) FROM chat_messages c
-                         WHERE c.match_id = m.id AND c.is_deleted = 0 AND c.sender_id <> $1
-                           AND c.id > CASE WHEN m.candidate_id = $1 THEN m.candidate_read_id ELSE m.employer_read_id END
-                        )::int AS unread
-                 FROM matches m
-                 LEFT JOIN chat_messages lm ON lm.id = m.last_message_id AND lm.is_deleted = 0
-                 WHERE m.is_deleted = 0 AND (m.candidate_id = $1 OR m.employer_id = $1)
-                 ORDER BY COALESCE(m.last_message_at, m.created_at) DESC, m.id DESC
+                        lm.file_name AS last_file_name, lm.created_at AS last_at
+                 FROM pairs p
+                 JOIN matches k ON k.id = p.chat_id
+                 LEFT JOIN chat_messages lm ON lm.id = p.last_message_id AND lm.is_deleted = 0
+                 ORDER BY p.updated_at DESC, p.chat_id DESC
                  LIMIT 200`,
                 [userId],
             );
             const isCandidate = request.loginUser.role === ROLES.CANDIDATE;
+            // the same card id as /matching (job-<id> for job seekers, c<user>-j<job> for recruiters)
+            const cardOf = (candidateId, jobId) => (isCandidate ? `job-${jobId}` : `c${candidateId}-j${jobId}`);
             const chats = result.rows.map((row) => ({
-                match_id: Number(row.id),
-                // the same card id as /matching (job-<id> for job seekers, c<user>-j<job> for recruiters)
-                card_id: isCandidate ? `job-${row.job_id}` : `c${row.candidate_id}-j${row.job_id}`,
-                status: row.status,
+                match_id: Number(row.chat_id),
+                card_id: cardOf(row.candidate_id, row.job_id),
+                // every job this pair matched for, oldest first (card_id: the match's card in Matches)
+                jobs: row.jobs.map((job) => ({
+                    match_id: Number(job.match_id),
+                    job_id: Number(job.job_id),
+                    title: job.title,
+                    card_id: cardOf(row.candidate_id, job.job_id),
+                })),
+                status: row.is_open ? "active" : "closed",
                 unread: row.unread,
                 last_message: row.last_id
                     ? {
@@ -138,10 +209,10 @@ const chatModule = {
                         kind: row.last_kind,
                         preview: previewOf({ kind: row.last_kind, body: row.last_body, file_name: row.last_file_name }),
                         mine: Number(row.last_sender) === userId,
-                        created_at: row.last_message_at,
+                        created_at: row.last_at,
                     }
                     : null,
-                updated_at: row.last_message_at || row.created_at,
+                updated_at: row.updated_at,
             }));
             return middleware.sendSuccess(res, "rest_keywords_success", {
                 chats,
@@ -166,16 +237,16 @@ const chatModule = {
             if (after !== undefined) {
                 const result = await db.query(
                     `SELECT ${MESSAGE_COLUMNS} FROM chat_messages
-                     WHERE match_id = $1 AND is_deleted = 0 AND id > $2 ORDER BY id ASC LIMIT $3`,
-                    [thread.id, after, CHAT.PAGE * 4],
+                     WHERE match_id = ANY($1::bigint[]) AND is_deleted = 0 AND id > $2 ORDER BY id ASC LIMIT $3`,
+                    [thread.ids, after, CHAT.PAGE * 4],
                 );
                 rows = result.rows;
             } else {
                 const result = await db.query(
                     `SELECT ${MESSAGE_COLUMNS} FROM chat_messages
-                     WHERE match_id = $1 AND is_deleted = 0 ${before !== undefined ? "AND id < $3" : ""}
+                     WHERE match_id = ANY($1::bigint[]) AND is_deleted = 0 ${before !== undefined ? "AND id < $3" : ""}
                      ORDER BY id DESC LIMIT $2`,
-                    before !== undefined ? [thread.id, CHAT.PAGE + 1, before] : [thread.id, CHAT.PAGE + 1],
+                    before !== undefined ? [thread.ids, CHAT.PAGE + 1, before] : [thread.ids, CHAT.PAGE + 1],
                 );
                 rows = result.rows.reverse();
             }
@@ -183,14 +254,13 @@ const chatModule = {
             if (hasMore) {
                 rows = rows.slice(1);
             }
-            const otherRead = thread.side === ROLES.CANDIDATE ? thread.employer_read_id : thread.candidate_read_id;
             return middleware.sendSuccess(res, "rest_keywords_success", {
-                match_id: Number(thread.id),
+                match_id: thread.id,
                 status: thread.status,
                 messages: rows.map((row) => messageView(row, userId)),
                 has_more: hasMore,
                 // the other side has read your messages up to this id ("Seen")
-                seen_up_to: Number(otherRead),
+                seen_up_to: thread.otherRead,
             });
         } catch (error) {
             return middleware.sendServerError(res, "chatModule.listMessages", error);
@@ -205,9 +275,11 @@ const chatModule = {
             if (resume && request.loginUser.role !== ROLES.CANDIDATE) {
                 return middleware.sendError(res, "rest_chat_resume_candidates");
             }
-            // Only a resume that exists can be shared (the recruiter opens the current default one)
+            // Only a resume that exists can be shared (the recruiter opens the current default one). A resume still
+            // on this server (copied from verification) moves to Cloudinary now, so the recruiter opens it from there
             if (resume) {
                 await importVerificationResumes(userId);
+                await moveLocalResumesToCloudinary(userId);
                 const own = await db.query(
                     "SELECT 1 FROM candidate_resumes WHERE user_id = $1 AND is_default = 1 AND is_deleted = 0",
                     [userId],
@@ -221,6 +293,7 @@ const chatModule = {
             if (result.errorKey) {
                 return middleware.sendError(res, result.errorKey);
             }
+            pushMessage(result.thread, result.row);
             return middleware.sendSuccess(res, "rest_chat_sent", { message: result.message });
         } catch (error) {
             return middleware.sendServerError(res, "chatModule.sendMessage", error);
@@ -244,11 +317,15 @@ const chatModule = {
                 return middleware.sendError(res, "rest_file_type_not_allowed", { file: fileName, allowed_types: CHAT.FILE_TYPES });
             }
             // Checked before the upload, so a stranger can't fill storage
-            if (!(await loadThread(db, userId, matchId))) {
+            const thread = await loadThread(db, userId, matchId);
+            if (!thread) {
                 return middleware.sendError(res, "rest_chat_not_found");
             }
+            if (!thread.writeId) {
+                return middleware.sendError(res, "rest_chat_closed");
+            }
             if (cloudinary.isReady()) {
-                const uploaded = await cloudinary.uploadPrivateBytes(`${CHAT.CLOUDINARY_FOLDER}/${matchId}`, file.buffer, fileType);
+                const uploaded = await cloudinary.uploadPrivateBytes(`${CHAT.CLOUDINARY_FOLDER}/${thread.writeId}`, file.buffer, fileType);
                 saved = { storage: RESUME_STORAGE.CLOUDINARY, cloudinary_public_id: uploaded.public_id };
             } else {
                 saved = { storage: RESUME_STORAGE.LOCAL, stored_name: await common.saveEncryptedFile(userId, file.buffer) };
@@ -260,6 +337,7 @@ const chatModule = {
                 await chatModule.removeStored(saved);
                 return middleware.sendError(res, result.errorKey);
             }
+            pushMessage(result.thread, result.row);
             return middleware.sendSuccess(res, "rest_chat_sent", { message: result.message });
         } catch (error) {
             if (saved) await chatModule.removeStored(saved);
@@ -286,8 +364,8 @@ const chatModule = {
             }
             const result = await db.query(
                 `SELECT kind, sender_id, file_name, file_type, storage, stored_name, cloudinary_public_id
-                 FROM chat_messages WHERE id = $1 AND match_id = $2 AND is_deleted = 0 AND kind IN ('file', 'resume')`,
-                [idFrom(request.params.messageId), thread.id],
+                 FROM chat_messages WHERE id = $1 AND match_id = ANY($2::bigint[]) AND is_deleted = 0 AND kind IN ('file', 'resume')`,
+                [idFrom(request.params.messageId), thread.ids],
             );
             const row = result.rows[0];
             if (!row) {
@@ -314,7 +392,8 @@ const chatModule = {
         }
     },
 
-    // You read the thread up to message_id (only ever moves forward, never past the last message)
+    // You read the conversation up to message_id: every match of the pair (only ever moves forward, never past a
+    // match's last message)
     async markRead(request, res) {
         const userId = request.loginUser.id;
         try {
@@ -325,10 +404,14 @@ const chatModule = {
             const column = thread.side === ROLES.CANDIDATE ? "candidate_read_id" : "employer_read_id";
             const result = await db.query(
                 `UPDATE matches SET ${column} = GREATEST(${column}, LEAST($2, COALESCE(last_message_id, 0)))
-                 WHERE id = $1 RETURNING ${column} AS read_id`,
-                [thread.id, request.body.message_id],
+                 WHERE id = ANY($1::bigint[]) RETURNING ${column} AS read_id`,
+                [thread.ids, request.body.message_id],
             );
-            return middleware.sendSuccess(res, "rest_keywords_success", { read_id: Number(result.rows[0].read_id) });
+            const readId = Math.max(0, ...result.rows.map((row) => Number(row.read_id)));
+            // Real time: the other side sees "Seen" at once
+            const otherId = thread.side === ROLES.CANDIDATE ? thread.employer_id : thread.candidate_id;
+            realtime.sendTo(otherId, { type: "chat:read", chat_id: thread.id, seen_up_to: readId });
+            return middleware.sendSuccess(res, "rest_keywords_success", { read_id: readId });
         } catch (error) {
             return middleware.sendServerError(res, "chatModule.markRead", error);
         }

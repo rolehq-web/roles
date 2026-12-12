@@ -1,4 +1,4 @@
-import { api } from './api-client';
+import { api, postForm } from './api-client';
 import { useSession } from '@/store/session-store';
 import type { ApiResponse, ResumeList, ResumeUploadSignature } from '@/types/api';
 
@@ -11,7 +11,7 @@ export const resumeService = {
    * then the backend checks Cloudinary's answer and saves the link. The new resume becomes the default.
    * Answers the list, or an error message.
    */
-  async upload(file: File, name: string, tags: string): Promise<ApiResponse<ResumeList>> {
+  async upload(file: File, name: string, tags: string, onProgress?: (percent: number) => void): Promise<ApiResponse<ResumeList>> {
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     const sig = await api<ResumeUploadSignature>('POST', '/resumes/upload-signature', { file_type: ext });
     if (sig.code !== 1 || !sig.data) return { code: sig.code, message: sig.message };
@@ -20,13 +20,8 @@ export const resumeService = {
     const fd = new FormData();
     fd.append('file', file);
     Object.entries(fields).forEach(([k, v]) => fd.append(k, String(v)));
-    let up: { public_id?: string; version?: number; signature?: string; error?: { message?: string } };
-    try {
-      const res = await fetch(upload_url, { method: 'POST', body: fd });
-      up = await res.json();
-    } catch {
-      return { code: 0, message: 'Could not upload the file. Check your connection and try again.' };
-    }
+    const up = await postForm<{ public_id?: string; version?: number; signature?: string; error?: { message?: string } }>(upload_url, fd, onProgress);
+    if (!up) return { code: 0, message: 'Could not upload the file. Check your connection and try again.' };
     if (up.error || !up.public_id || !up.version || !up.signature) return { code: 0, message: up.error?.message || 'The upload failed. Please try again.' };
 
     return api<ResumeList>('POST', '/resumes', { public_id: up.public_id, version: up.version, signature: up.signature, file_name: file.name, name, tags });

@@ -7,6 +7,7 @@ import { useJobs } from '../store';
 import { useJobFacets, useJobsPage } from '../hooks';
 import { EMPTY_FILTERS, JOB_CATEGORIES, JOB_TYPE, WORK_MODE, facetOptions, toQuery, type JobFilters } from '../lib/job-utils';
 import { JobRow } from './JobCard';
+import { fmtAgo } from '@/lib/utils';
 import { registerJobFilters } from '../lib/filter-bus';
 import { openModal } from '@/store/ui-store';
 
@@ -207,7 +208,10 @@ export function JobsBrowser({ initial, only, showApply }: { initial?: Partial<Jo
             {loading && !list.length ? (
               <Loader label="Loading jobs…" />
             ) : list.length ? (
-              list.map((j) => <JobRow key={j.key} job={j} showApply={showApply} />)
+              list.map((j) => {
+                const a = only === 'applied' ? applied.find((x) => x.key === j.key) : undefined;
+                return <JobRow key={j.key} job={j} showApply={showApply} applied={a ? { at: a.at, ago: fmtAgo(a.at), status: a.status } : undefined} />;
+              })
             ) : (
               <div className="lpempty">
                 <b>No jobs match these filters</b>

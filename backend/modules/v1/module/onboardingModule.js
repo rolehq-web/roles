@@ -410,7 +410,7 @@ const onboardingModule = {
                 replacedFiles = old.rows.map((row) => row.stored_name);
 
                 for (const c of checked) {
-                    const stored_name = await common.saveEncryptedFile(userId, c.file.buffer);
+                    const stored_name = await common.saveDocument(userId, c.file.buffer);
                     writtenFiles.push(stored_name);
                     await client.query(
                         `INSERT INTO verification_documents (user_id, step_id, original_name, stored_name, file_type, size_bytes, sha256)

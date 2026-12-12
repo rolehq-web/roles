@@ -16,6 +16,8 @@ const uploadLimit = middleware.rateLimiter(RATE_LIMITS.UPLOAD.max, RATE_LIMITS.U
 
 // One thread per match (:id = the match id). Only its two sides can read or write it
 chatRoutes.get("/", chatLimit, anyRole, chatController.listChats);
+// Real time: a short ticket to open the WebSocket (config/realtime.js)
+chatRoutes.post("/realtime-ticket", chatLimit, anyRole, chatController.realtimeTicket);
 chatRoutes.get("/:id/messages", chatLimit, anyRole, middleware.validateJoi(messagesSchema), chatController.listMessages);
 chatRoutes.post("/:id/messages", chatLimit, anyRole, middleware.validateJoi(sendMessageSchema), chatController.sendMessage);
 chatRoutes.post("/:id/files", uploadLimit, anyRole, chatFileUpload, chatController.sendFile);

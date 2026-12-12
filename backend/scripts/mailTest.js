@@ -1,7 +1,8 @@
 // Try the emails without going through the app.
 //
 //   npm run mail:test -- preview                      writes every email as an HTML file to storage/mail-previews/
-//   npm run mail:test -- verify                       checks the SMTP login (SMTP_* in .env), sends nothing
+//   npm run mail:test -- verify                       checks the Brevo API key (BREVO_API_KEY) or else the SMTP
+//                                                     login (SMTP_* in .env), sends nothing
 //   npm run mail:test -- send you@example.com         sends one sample of every email to that address
 //   npm run mail:test -- send you@example.com otp     only one template (otp, password_changed, email_changed,
 //                                                     account_deleted, client_attestation, message)
@@ -46,8 +47,27 @@ const run = async () => {
     }
 
     if (command === "verify") {
-        await mail.verifyConnection();
-        console.log(`✓ SMTP login works (${process.env.SMTP_HOST || "smtp.gmail.com"}:${process.env.SMTP_PORT || 587} as ${process.env.SMTP_USER})`);
+        const { brevo, smtp } = await mail.verifyConnection();
+        const smtpName = `${process.env.SMTP_HOST || "smtp.gmail.com"}:${process.env.SMTP_PORT || 587} as ${process.env.SMTP_USER}`;
+        if (brevo) {
+            console.log(brevo.ok ? `✓ Brevo API key works (account: ${brevo.account})` : `✗ Brevo: ${brevo.error}`);
+            if (brevo.ok) {
+                const from = process.env.MAIL_FROM || "(MAIL_FROM is empty!)";
+                console.log(brevo.senderOk
+                    ? `✓ Sender ${from} is verified in Brevo`
+                    : `✗ Sender ${from} is NOT verified in Brevo (Senders, Domains & Dedicated IPs): emails go over SMTP`);
+            }
+        } else {
+            console.log("- Brevo not set up (no BREVO_API_KEY): emails go over SMTP");
+        }
+        if (smtp) {
+            console.log(smtp.ok ? `✓ SMTP login works (${smtpName})${brevo ? ", used when Brevo fails" : ""}` : `✗ SMTP (${smtpName}): ${smtp.error}`);
+        } else {
+            console.log("- No SMTP fallback (SMTP_USER / SMTP_PASSWORD empty): when Brevo fails, the email isn't sent");
+        }
+        if (!(brevo?.ok || smtp?.ok)) {
+            throw new Error("No way of sending works");
+        }
         console.log(mail.isMailEnabled()
             ? "✓ Emails are sent (production or MAIL_ENABLED=true)"
             : "! The app doesn't send emails yet: add MAIL_ENABLED=true to .env (this script sends anyway)");
@@ -61,8 +81,8 @@ const run = async () => {
             throw new Error(`No template "${only}"`);
         }
         for (const [template, file, data] of samples) {
-            await mail.sendEmail({ to, template, data });
-            console.log(`✓ sent ${file}`);
+            const { via } = await mail.sendEmail({ to, template, data });
+            console.log(`✓ sent ${file} (via ${via})`);
         }
         console.log(`\nCheck the inbox (and spam) of ${to}.`);
         return;
@@ -73,5 +93,5 @@ const run = async () => {
 
 run().catch((error) => {
     console.error("✗", error.message);
-    process.exit(1);
+    process.exitCode = 1; // not process.exit(): on Windows that can crash while fetch is still closing
 });

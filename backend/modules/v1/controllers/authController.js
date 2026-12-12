@@ -10,6 +10,10 @@ const authController = {
         return authModule.sendEmailOtp({ ...request.body, ip: request.ip }, res);
     },
 
+    async verifyOtp(request, res) {
+        return authModule.verifyOtp(request.body, res);
+    },
+
     async signUp(request, res) {
         // ip and user_agent are saved with the consents and the login session
         return authModule.signUp({ ...request.body, ip: request.ip, user_agent: request.get("user-agent") }, res);

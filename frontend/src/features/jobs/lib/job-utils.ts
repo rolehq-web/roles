@@ -65,22 +65,42 @@ export function payText(j: ApiJob): string {
 
 const nums = (s: string) => (String(s).match(/\d+(\.\d+)?/g) || []).map(Number);
 
+/** The highest salary the backend accepts (₹ per year, jobValidation MAX_SALARY). */
+export const MAX_SALARY = 1_000_000_000;
+
+/**
+ * Salary text → [min, max] in ₹ per year, or null ("Not disclosed", no number).
+ * Understands "₹8–12 LPA", "6 lakh", "1.2 Cr", "₹20,000 / month", "20k pm", "₹6,00,000".
+ * A bare number is read by its size: under 1,000 = lakh a year ("8–12"), under 1,00,000 = a month
+ * ("20000", a stipend), bigger = ₹ a year ("600000").
+ */
+export function payRupees(text: string): [number, number] | null {
+  const p = String(text).toLowerCase().replace(/,/g, '');
+  if (/disclosed/.test(p)) return null;
+  const n = nums(p);
+  if (!n.length) return null;
+  const thousand = /\d\s*k\b/.test(p) ? 1000 : 1;
+  const crore = /\d\s*cr\b|crore/.test(p);
+  const lakh = /lpa|lakh|lac|\d\s*l\b/.test(p);
+  const month = /month|\bp\.?\s?m\b|\/\s*mo?\b/.test(p);
+  const rupees = (v: number) => {
+    v *= thousand;
+    if (crore) return v * 1e7;
+    if (lakh) return v * 1e5;
+    if (month) return v * 12;
+    if (v < 1000) return v * 1e5;
+    if (v < 100000) return v * 12;
+    return v;
+  };
+  const a = Math.round(rupees(n[0]));
+  const b = Math.round(rupees(n[1] ?? n[0]));
+  return [Math.min(a, b), Math.max(a, b)];
+}
+
 /** Salary text → [min, max] in lakh per year. */
 export function salaryRange(p: string): [number, number] | null {
-  p = String(p);
-  if (/disclosed/i.test(p)) return null;
-  const n = nums(p.replace(/,/g, ''));
-  if (!n.length) return null;
-  let lo = n[0];
-  let hi = n[1] || n[0];
-  if (/k\s*\/\s*month/i.test(p)) {
-    lo = (lo * 12) / 100;
-    hi = (hi * 12) / 100;
-  } else if (/month/i.test(p)) {
-    lo = (lo * 12) / 100000;
-    hi = (hi * 12) / 100000;
-  }
-  return [Math.round(lo * 10) / 10, Math.round(hi * 10) / 10];
+  const r = payRupees(p);
+  return r ? [Math.round(r[0] / 10000) / 10, Math.round(r[1] / 10000) / 10] : null;
 }
 
 /** "2–5 yrs", "Fresher", "3+ yrs" or "Any" (not stated) from the job's experience_min / max. */

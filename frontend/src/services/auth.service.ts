@@ -5,13 +5,13 @@ export interface SignupBody {
   role: Role;
   full_name: string;
   email: string;
-  /** The code from /auth/send-email-otp */
-  email_otp: string;
+  /** From /auth/verify-otp with this email (its emailed code) */
+  email_token: string;
   password: string;
   country_code: string;
   mobile_number: string;
-  /** The SMS code from /auth/send-otp */
-  otp: string;
+  /** From /auth/verify-otp with this number (its SMS code) */
+  mobile_token: string;
   is_adult: true;
   accept_terms: true;
   accept_reference_check?: true;
@@ -20,6 +20,13 @@ export interface SignupBody {
 }
 
 type CodeSent = OtpData & { retry_after_seconds?: number };
+
+/** /auth/verify-otp: the code was right. /auth/signup needs the email's and the number's token. */
+export interface VerifiedOtp {
+  type: 'email' | 'mobile';
+  verified_token: string;
+  expires_in_seconds: number;
+}
 
 export const authService = {
   login: (email: string, password: string, device_uid: string) =>
@@ -31,8 +38,14 @@ export const authService = {
   /** Sign-up email code. */
   sendEmailOtp: (email: string) => api<CodeSent>('POST', '/auth/send-email-otp', { email }),
 
-  /** data.field = 'otp' or 'email_otp' when one of the codes is wrong. */
-  signup: (body: SignupBody) => api<AuthData & { field?: 'otp' | 'email_otp' }>('POST', '/auth/signup', body),
+  /** "Verify" next to the email code. */
+  verifyEmailOtp: (email: string, otp: string) => api<VerifiedOtp>('POST', '/auth/verify-otp', { email, otp }),
+
+  /** "Verify" next to the SMS code. */
+  verifyMobileOtp: (country_code: string, mobile_number: string, otp: string) => api<VerifiedOtp>('POST', '/auth/verify-otp', { country_code, mobile_number, otp }),
+
+  /** data.field = 'email' or 'mobile' when that one is not verified (its token is missing, wrong or expired). */
+  signup: (body: SignupBody) => api<AuthData & { field?: 'email' | 'mobile' }>('POST', '/auth/signup', body),
 
   /** Same answer whether or not an account uses the email. */
   forgotPassword: (email: string) => api<CodeSent>('POST', '/auth/forgot-password', { email }),

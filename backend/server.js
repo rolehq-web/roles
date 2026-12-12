@@ -16,6 +16,7 @@ import matchingRoutes from "./modules/v1/routes/matchingRoute.js";
 import chatRoutes from "./modules/v1/routes/chatRoute.js";
 import reportRoutes from "./modules/v1/routes/reportRoute.js";
 import startCronJobs from "./config/cron.js";
+import realtime from "./config/realtime.js";
 import constant from "./config/constant.js";
 
 // Without these the server would run but logins / OTPs / encrypted bodies would be unsafe or broken
@@ -107,9 +108,11 @@ async function startServer() {
   }
 
   startCronJobs();
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`✓ Server is running on port ${PORT}`);
   });
+  // Real-time chat: WebSocket at constant.REALTIME.PATH on the same port
+  realtime.attach(server);
 }
 
 // A forgotten await somewhere is logged instead of stopping the server

@@ -9,10 +9,12 @@ import { repTier } from '@/features/app/lib/reputation';
 import { useMyRecruiterCredits } from '@/features/app/lib/my-credits';
 import { useRole } from '@/store/session-store';
 import { openModal, toast } from '@/store/ui-store';
-import { useApp, anyHired, findProfile, isClosedChat, openProfile, syncChats, loadChat, loadOlderChat, pollChat, sendChatFile } from '@/store/app-store';
+import { useApp, anyHired, findProfile, isClosedChat, openProfile, syncChats, loadChat, loadOlderChat, pollChat, sendChatFile, markChatRead } from '@/store/app-store';
+import { sendTyping } from '@/services/realtime';
 import { useMatchingSync } from '@/features/matching/hooks';
 import { lastPreview, Message } from './Messages';
 import { FEATURES } from '@/constants/features';
+import { UploadProgress } from '@/components/ui/UploadProgress';
 
 const ATTACH_ACCEPT: Record<string, string> = { Photo: 'image/*', File: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip' };
 
@@ -22,6 +24,7 @@ function ChatItem({ id, on }: { id: string; on: boolean }) {
   const p = useApp((s) => findProfile(s, id));
   const msgs = useApp((s) => s.threads[role][id]);
   const live = useApp((s) => s.live.chats[id]);
+  const typing = useApp((s) => !!s.live.typing[id]);
   const hasNote = useApp((s) => !!s.notes[id]);
   const closed = useApp((s) => isClosedChat(s, role, id));
   const set = useApp((s) => s.set);
@@ -121,7 +124,11 @@ function ChatItem({ id, on }: { id: string; on: boolean }) {
           <Avatar ini={p.ini} color={p.color} />
           <div className="grow">
             <div className="nm">{p.name}</div>
-            <div className="pv">{live && !live.loaded ? live.preview : lastPreview(msgs) || live?.preview}</div>
+            {typing ? (
+              <div className="pv typing-t">typing…</div>
+            ) : (
+              <div className="pv">{live && !live.loaded ? live.preview : lastPreview(msgs) || live?.preview}</div>
+            )}
           </div>
           {live && live.unread > 0 && !on && <span className="unread">{live.unread}</span>}
         </button>
@@ -148,9 +155,12 @@ function LogoAvatar({ round }: { round?: boolean }) {
 function Composer() {
   const role = useRole();
   const live = useApp((s) => !!s.live.chats[s.chatSel[role]]);
+  const chatId = useApp((s) => s.live.chats[s.chatSel[role]]?.matchId);
   const attachOpen = useApp((s) => s.attachOpen);
   const set = useApp((s) => s.set);
   const [text, setText] = useState('');
+  // a file going into the chat: its name and how far the upload is
+  const [up, setUp] = useState<{ name: string; pct: number } | null>(null);
   const send = () => {
     if (!text.trim()) return;
     useApp.getState().sendMsg(text);
@@ -158,6 +168,7 @@ function Composer() {
   };
   const pick = (kind: 'Photo' | 'File') => {
     set((d) => void (d.attachOpen = false));
+    if (up) return toast('Wait for ' + up.name + ' to finish sending.');
     const i = document.createElement('input');
     i.type = 'file';
     i.accept = ATTACH_ACCEPT[kind];
@@ -167,7 +178,8 @@ function Composer() {
       if (f.size > 10 * 1048576) return toast(f.name + ' is larger than 10 MB.');
       if (kind === 'Photo' && !/^image\//.test(f.type)) return toast('Choose an image file.');
       if (live) {
-        void sendChatFile(f);
+        setUp({ name: f.name, pct: 0 });
+        void sendChatFile(f, (pct) => setUp({ name: f.name, pct })).finally(() => setUp(null));
         return;
       }
       useApp.getState().attachFile({ name: f.name, size: f.size, img: /^image\//.test(f.type), url: URL.createObjectURL(f) });
@@ -176,6 +188,15 @@ function Composer() {
   };
   return (
     <div className="comp" style={{ position: 'relative' }}>
+      {up && (
+        <div className="chup" aria-live="polite">
+          <div className="chup-name">
+            <Icon name="file" size={15} />
+            {up.name}
+          </div>
+          <UploadProgress percent={up.pct} saving="Uploaded. Sending it…" />
+        </div>
+      )}
       {attachOpen && (
         <div className="attm">
           <button onClick={() => pick('Photo')}>
@@ -208,7 +229,11 @@ function Composer() {
           <Icon name="cal" size={18} />
         </button>
       )}
-      <input placeholder="Write a message" aria-label="Write a message" maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} />
+      <input placeholder="Write a message" aria-label="Write a message" maxLength={2000} value={text} onChange={(e) => {
+          setText(e.target.value);
+          // the other side sees "typing…" (sent at most every 2.5 s, only while the socket is open)
+          if (chatId && e.target.value.trim()) sendTyping(chatId);
+        }} onKeyDown={(e) => e.key === 'Enter' && send()} />
       <button className="btn clay" onClick={send}>
         Send
       </button>
@@ -339,29 +364,53 @@ export function Chat() {
   const set = useApp((s) => s.set);
   const tb = useRef<HTMLDivElement>(null);
   const older = useRef(false);
-  // backend chats newest first, then any chat that only lives in this browser
-  const ids = [...order.filter((k) => threads[k]), ...Object.keys(threads).filter((k) => k !== 'role' && order.indexOf(k) < 0)];
+  const chatOf = useApp((s) => s.live.chatOf);
+  // backend chats newest first, then any chat that only lives in this browser (never a second job of a pair that
+  // already has its chat)
+  const ids = [...order.filter((k) => threads[k]), ...Object.keys(threads).filter((k) => k !== 'role' && order.indexOf(k) < 0 && !chatOf[k])];
   const isSys = sel === 'role' || !x || !threads[sel];
   const msgs = isSys ? undefined : threads[sel];
   const liveLoaded = !!liveChat?.loaded;
+  // the real-time socket is open: new messages and "Seen" arrive by themselves (services/realtime.ts)
+  const realtime = useApp((s) => s.live.realtime);
+  // the other side is writing in the open chat ("typing…" bubble)
+  const typing = useApp((s) => !!s.live.typing[sel]);
 
-  // the list (unread counts, new chats) every 15 s while the screen is open
+  // the list (unread counts, new chats): every 15 s while the screen is open, every 60 s as a safety net when real time
   useEffect(() => {
     void syncChats();
-    const t = setInterval(() => void syncChats(), 15000);
+    const t = setInterval(() => void syncChats(), realtime ? 60000 : 15000);
     return () => clearInterval(t);
-  }, [role]);
+  }, [role, realtime]);
 
-  // the open thread: load it, then ask for new messages every 4 s
+  // the open thread: load it; without real time, ask for new messages every 4 s
   useEffect(() => {
     if (!useApp.getState().live.chats[sel]) return;
     if (!liveLoaded) {
       void loadChat(sel);
       return;
     }
+    if (realtime) return;
     const t = setInterval(() => void pollChat(sel), 4000);
     return () => clearInterval(t);
-  }, [sel, liveLoaded, order.length]);
+  }, [sel, liveLoaded, order.length, realtime]);
+
+  // the open chat has unread messages (opened again after they arrived in real time, or the list said so): read now.
+  // Real time puts messages into a loaded thread while another chat or page is open, so opening it loads nothing new
+  const openUnread = liveChat?.unread ?? 0;
+  useEffect(() => {
+    if (liveLoaded && openUnread > 0 && document.visibilityState === 'visible') void markChatRead(sel);
+  }, [sel, liveLoaded, openUnread]);
+
+  // back to this tab: messages that came in while it was hidden are read now
+  useEffect(() => {
+    const back = () => {
+      const c = useApp.getState().live.chats[sel];
+      if (document.visibilityState === 'visible' && c?.loaded && c.unread) void markChatRead(sel);
+    };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [sel]);
 
   useEffect(() => {
     // loading older messages keeps the place; anything else scrolls to the newest
@@ -370,10 +419,10 @@ export function Chat() {
       return;
     }
     if (tb.current) tb.current.scrollTop = tb.current.scrollHeight;
-  }, [msgs?.length, sel]);
+  }, [msgs?.length, sel, typing]);
 
-  const lastMine = msgs ? [...msgs].reverse().find((m) => m.mine && m.id) : undefined;
-  const seen = !!(liveChat && lastMine?.id && liveChat.seenUpTo >= lastMine.id);
+  // ✓ / ✓✓ under your own messages: read when the other side's read pointer reached them
+  const seenUpTo = liveChat?.seenUpTo ?? 0;
 
   const last = sys[sys.length - 1];
 
@@ -396,7 +445,7 @@ export function Chat() {
             <Icon name="pin" size={15} />
           </span>
         </button>
-        {!chatsLoaded && !ids.length && <Loader label="Loading your chats…" />}
+        {!chatsLoaded && !ids.length && <Loader quote label="Loading your chats…" />}
         {ids.map((id) => (
           <ChatItem key={id} id={id} on={sel === id} />
         ))}
@@ -450,7 +499,9 @@ export function Chat() {
               <Avatar ini={x!.ini} color={x!.color} round />
               <div className="grow">
                 <div style={{ fontWeight: 600, fontSize: 17 }}>{x!.name}</div>
-                <div style={{ color: 'var(--on-ink-3)', fontSize: 13 }}>Matched · {x!.role}</div>
+                <div style={{ color: 'var(--on-ink-3)', fontSize: 13 }}>
+                  {liveChat && liveChat.jobs.length > 1 ? `Matched for ${liveChat.jobs.length} jobs · ${liveChat.jobs.join(' · ')}` : `Matched · ${x!.role}`}
+                </div>
               </div>
               <ThreadActions id={sel} />
             </div>
@@ -476,9 +527,15 @@ export function Chat() {
                 </div>
               )}
               {msgs!.map((m, i) => (
-                <Message key={m.id ?? 'l' + i} m={m} />
+                <Message key={m.id ?? 'l' + i} m={m} seen={liveChat && m.mine && m.id ? seenUpTo >= m.id : undefined} />
               ))}
-              {seen && <div style={{ alignSelf: 'flex-end', fontSize: 12, color: 'var(--on-ink-3)' }}>Seen</div>}
+              {typing && (
+                <div className="bub typing" role="status" aria-label={x!.name + ' is typing'}>
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              )}
             </div>
             {closed ? <ClosedBar id={sel} /> : <Composer />}
           </div>

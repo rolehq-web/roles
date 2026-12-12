@@ -1,4 +1,4 @@
-import { api } from './api-client';
+import { api, upload } from './api-client';
 import type { CandidateType, CompanyType, OnboardingStatus, OtpData } from '@/types/api';
 
 /** What the client's answer page shows. status: submitted (waiting) / verified (yes) / rejected (no). */
@@ -16,10 +16,12 @@ export const onboardingService = {
   status: () => api<OnboardingStatus>('GET', '/onboarding/status'),
   candidateType: (candidate_type: CandidateType) => api<OnboardingStatus>('POST', '/onboarding/candidate-type', { candidate_type }),
   companyType: (company_type: CompanyType) => api<OnboardingStatus>('POST', '/onboarding/company-type', { company_type }),
-  documents: (step: DocStep, fd: FormData) =>
-    api<OnboardingStatus & { allowed_types?: string[] }>('POST', `/onboarding/documents/${step}`, fd),
+  /** onProgress: 0–100 while the files go up (then the server checks and saves them). */
+  documents: (step: DocStep, fd: FormData, onProgress?: (percent: number) => void) =>
+    upload<OnboardingStatus & { allowed_types?: string[] }>(`/onboarding/documents/${step}`, fd, onProgress),
   /** form-data aadhaar_front: a photo of the front of the Aadhaar card (read by Digio, not kept). */
-  identity: (fd: FormData) => api<OnboardingStatus & { allowed_types?: string[] }>('POST', '/onboarding/identity', fd),
+  identity: (fd: FormData, onProgress?: (percent: number) => void) =>
+    upload<OnboardingStatus & { allowed_types?: string[] }>('/onboarding/identity', fd, onProgress),
   clientAttestation: (client_name: string, client_email: string) =>
     api<OnboardingStatus>('POST', '/onboarding/client-attestation', { client_name, client_email }),
   /** The freelancer's client (no login), from the emailed link: who named them, and whether they answered. */

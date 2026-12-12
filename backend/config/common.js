@@ -4,6 +4,19 @@ import path from "path";
 import jwt from "jsonwebtoken";
 import db from "./db.js";
 import constant from "./constant.js";
+import cloudinary from "./cloudinary.js";
+
+// A stored name kept on Cloudinary ("cld:verification/6/<uuid>.bin") → its public_id, else null (a file in DOCUMENT_DIR)
+// Sets up the SDK too (scripts call these helpers before anything else touched Cloudinary)
+const cloudinaryIdOf = (storedName) => {
+    if (!storedName?.startsWith(constant.CLOUDINARY.STORED_PREFIX)) {
+        return null;
+    }
+    if (!cloudinary.isReady()) {
+        throw new Error("Cloudinary is not set up (CLOUDINARY_* in .env)");
+    }
+    return storedName.slice(constant.CLOUDINARY.STORED_PREFIX.length);
+};
 
 const common = {
     // Unique checker (email, mobile number, username…): true when no row in `table` has these values.
@@ -172,9 +185,33 @@ const common = {
         return storedName;
     },
 
-    // Copies a saved (encrypted) file to a new name of the same user, e.g. a verification resume into Resumes
+    // A verification document: encrypted here, then kept on Cloudinary (private) so every server (local, Render) can
+    // read it and it survives a redeploy. Without Cloudinary it stays in DOCUMENT_DIR. Returns the stored name
+    async saveDocument(userId, buffer) {
+        if (!cloudinary.isReady()) {
+            return common.saveEncryptedFile(userId, buffer);
+        }
+        const folder = `${constant.CLOUDINARY.VERIFICATION_FOLDER}/${userId}`;
+        const uploaded = await cloudinary.uploadPrivateBytes(folder, common.encryptFile(buffer), null);
+        return constant.CLOUDINARY.STORED_PREFIX + uploaded.public_id;
+    },
+
+    // Is this stored name a file on Cloudinary?
+    isCloudinaryFile(storedName) {
+        return Boolean(storedName?.startsWith(constant.CLOUDINARY.STORED_PREFIX));
+    },
+
+    // Copies a saved (encrypted) file to a new name of the same user in DOCUMENT_DIR, e.g. a verification resume into
+    // Resumes (moved on to Cloudinary right after, see moveLocalResumesToCloudinary)
     async copyEncryptedFile(userId, storedName) {
         const copyName = `${userId}/${crypto.randomUUID()}.bin`;
+        const cloudId = cloudinaryIdOf(storedName);
+        if (cloudId) {
+            const fullPath = path.join(constant.DOCUMENT_DIR, copyName);
+            await fs.promises.mkdir(path.dirname(fullPath), { recursive: true });
+            await fs.promises.writeFile(fullPath, await cloudinary.readFile(cloudId), { flag: "wx" });
+            return copyName;
+        }
         await fs.promises.copyFile(
             path.join(constant.DOCUMENT_DIR, storedName),
             path.join(constant.DOCUMENT_DIR, copyName),
@@ -183,15 +220,24 @@ const common = {
         return copyName;
     },
 
-    // The original bytes of a saved file
+    // The original bytes of a saved file (on this server or on Cloudinary)
     async readEncryptedFile(storedName) {
-        return common.decryptFile(await fs.promises.readFile(path.join(constant.DOCUMENT_DIR, storedName)));
+        const cloudId = cloudinaryIdOf(storedName);
+        const encrypted = cloudId
+            ? await cloudinary.readFile(cloudId)
+            : await fs.promises.readFile(path.join(constant.DOCUMENT_DIR, storedName));
+        return common.decryptFile(encrypted);
     },
 
     // Removes saved files (replaced documents, or the files of a request that failed). A missing file is fine
     async removeFiles(storedNames) {
         for (const name of storedNames) {
             try {
+                const cloudId = cloudinaryIdOf(name);
+                if (cloudId) {
+                    await cloudinary.removeFile(cloudId); // logs its own errors
+                    continue;
+                }
                 await fs.promises.unlink(path.join(constant.DOCUMENT_DIR, name));
             } catch (error) {
                 if (error.code !== "ENOENT") console.error("Error deleting document:", error.message);

@@ -5,13 +5,15 @@
 import db from "../../../config/db.js";
 import constant from "../../../config/constant.js";
 import middleware from "../../../middleware/middleware.js";
-import { fitScore } from "../../../config/fitScore.js";
+import { fitScore, candidatePreScore, jobPreScore } from "../../../config/fitScore.js";
 import { experienceMonths } from "./profileModule.js";
+import { isUsableHeadline } from "../../../config/profileExtractor.js";
 import { sendDefaultResume } from "./resumeModule.js";
+import realtime from "../../../config/realtime.js";
 import { loadFounderLimits } from "./onboardingModule.js";
 import { loadRecruiterCredits, creditsView } from "./standingModule.js";
 
-const { ROLES, MATCHING, CREDITS, REQUEST_STATUS, PROFILE_STATUS, VERIFICATION_STATUS, ONBOARDING_STEP } = constant;
+const { ROLES, MATCHING, CREDITS, REQUEST_STATUS, PROFILE_STATUS, VERIFICATION_STATUS, ONBOARDING_STEP, APPLICATION_STATUS } = constant;
 const { PENDING, ACCEPTED, DECLINED, EXPIRED } = REQUEST_STATUS;
 
 // ---------- SQL pieces ----------
@@ -63,9 +65,22 @@ const jobView = (job) => ({
     posted_at: job.posted_at,
 });
 
+// The title on a job seeker's card. Cards built before the headline rules may hold a place or a header word
+// ("Gujarat", "Anywhere", "Indian") as the headline: then their newest job title is shown, or nothing.
+// Only what is shown changes; the saved card stays as the job seeker wrote it
+const cardHeadline = (row) => {
+    if (isUsableHeadline(row.headline)) {
+        return row.headline.trim();
+    }
+    const newest = [...(row.experience || [])]
+        .sort((a, b) => Number(Boolean(b.is_current)) - Number(Boolean(a.is_current)) || String(b.start || "").localeCompare(String(a.start || "")))
+        .find((entry) => isUsableHeadline(entry.title));
+    return newest ? newest.title.trim() : null;
+};
+
 // The parts of a card fitScore reads
 const fitInput = (row) => ({
-    headline: row.headline,
+    headline: cardHeadline(row),
     city: row.city,
     skills: row.skills || [],
     experience: row.experience || [],
@@ -108,7 +123,7 @@ const candidateCard = (row, job, reveal = false) => {
         job: job ? { id: job.id, title: job.title, company_name: job.company_name } : null,
         fit: job ? fitScore(fitInput(row), row.candidate_type, job) : null,
         person: {
-            headline: row.headline,
+            headline: cardHeadline(row),
             city: row.city,
             about: row.about,
             candidate_type: row.candidate_type,
@@ -291,6 +306,35 @@ const createMatch = async (client, request) => {
     return existing.rows[0].id;
 };
 
+// A job seeker and a job matched: their other open ways in are answered too. The application becomes shortlisted
+// and a request still waiting either way is accepted, so neither shows in Requests any more
+const closeOtherWaysIn = async (client, candidateId, jobId) => {
+    await client.query(
+        "UPDATE job_applications SET status = $3 WHERE candidate_id = $1 AND job_id = $2 AND status = $4",
+        [candidateId, jobId, APPLICATION_STATUS.SHORTLISTED, APPLICATION_STATUS.APPLIED],
+    );
+    await client.query(
+        "UPDATE match_requests SET status = $3, responded_at = NOW() WHERE candidate_id = $1 AND job_id = $2 AND status = $4",
+        [candidateId, jobId, ACCEPTED, PENDING],
+    );
+};
+
+// Applications waiting for the recruiter (Jobs → Apply): on their jobs, not answered, not matched yet, and without
+// a request from the same job seeker for the same job (that request shows instead; answering it answers both)
+const loadWaitingApplications = async (employerId) => {
+    const result = await db.query(
+        `SELECT a.id, a.candidate_id, a.job_id, a.created_at FROM job_applications a
+         JOIN jobs j ON j.id = a.job_id AND j.employer_id = $1 AND j.is_deleted = 0
+         WHERE a.status = $2
+           AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.candidate_id = a.candidate_id AND m.job_id = a.job_id AND m.is_deleted = 0)
+           AND NOT EXISTS (SELECT 1 FROM match_requests r WHERE r.candidate_id = a.candidate_id AND r.job_id = a.job_id
+                           AND r.from_role = '${ROLES.CANDIDATE}' AND r.status = '${PENDING}' AND r.expires_at > NOW())
+         ORDER BY a.created_at DESC LIMIT 200`,
+        [employerId, APPLICATION_STATUS.APPLIED],
+    );
+    return result.rows;
+};
+
 // One match for the app, with its card revealed
 const matchItem = async (user, matchId) => {
     const result = await db.query(
@@ -329,14 +373,16 @@ const matchingModule = {
             }
             if (user.role === ROLES.CANDIDATE) {
                 const own = await loadOwnProfile(userId);
+                // Every requestable job ranked by a quick fit score in the database, the best DECK_POOL scored exactly
+                const pre = jobPreScore(own ? fitInput(own) : {}, user.candidate_type, 4);
                 const result = await db.query(
                     `SELECT ${JOB_COLUMNS} ${REQUESTABLE_JOBS} AND e.ghost_mode = 0
                        AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.candidate_id = $2 AND s.job_id = j.id AND s.by_role = 'candidate')
                        AND NOT EXISTS (SELECT 1 FROM match_requests r WHERE r.candidate_id = $2 AND r.job_id = j.id
                                        AND (${LIVE_REQUEST} OR r.status = '${DECLINED}'))
                        AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.candidate_id = $2 AND m.job_id = j.id AND m.is_deleted = 0)
-                     ORDER BY j.created_at DESC, j.id DESC LIMIT $3`,
-                    [MATCHING.IMPORTED_JOBS_EMAIL, userId, MATCHING.DECK_POOL],
+                     ORDER BY ${pre.sql} DESC, j.created_at DESC, j.id DESC LIMIT $3`,
+                    [MATCHING.IMPORTED_JOBS_EMAIL, userId, MATCHING.DECK_POOL, ...pre.values],
                 );
                 const cards = await withCredits(result.rows
                     .map((job) => ({ job, card: jobCard(job, own, user.candidate_type) }))
@@ -368,14 +414,16 @@ const matchingModule = {
                     swipes_today: swipesToday,
                 });
             }
+            // Every visible card ranked by a quick fit score in the database, the best DECK_POOL scored exactly
+            const pre = candidatePreScore(job, 3);
             const result = await db.query(
                 `SELECT ${PROFILE_COLUMNS} ${VISIBLE_CANDIDATES}
                    AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.candidate_id = u.id AND s.job_id = $1 AND s.by_role = 'employer')
                    AND NOT EXISTS (SELECT 1 FROM match_requests r WHERE r.candidate_id = u.id AND r.job_id = $1
                                    AND (${LIVE_REQUEST} OR r.status = '${DECLINED}'))
                    AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.candidate_id = u.id AND m.job_id = $1 AND m.is_deleted = 0)
-                 ORDER BY p.published_at DESC NULLS LAST LIMIT $2`,
-                [job.id, MATCHING.DECK_POOL],
+                 ORDER BY ${pre.sql} DESC, p.published_at DESC NULLS LAST LIMIT $2`,
+                [job.id, MATCHING.DECK_POOL, ...pre.values],
             );
             const cards = result.rows
                 .map((row) => candidateCard(row, job))
@@ -495,6 +543,8 @@ const matchingModule = {
                 );
                 const matchId = await createMatch(client, before);
                 await client.query("COMMIT");
+                // Real time: their request became a match
+                realtime.matchingChanged(isCandidate ? before.employer_id : before.candidate_id, ["sent", "matches"]);
                 return middleware.sendSuccess(res, "rest_matched", {
                     match: await matchItem(user, matchId),
                     credits: isCandidate ? await loadCredits(db, userId) : undefined,
@@ -522,6 +572,8 @@ const matchingModule = {
             // A pass from before doesn't hide it any more
             await client.query("DELETE FROM swipes WHERE candidate_id = $1 AND job_id = $2 AND by_role = $3", [candidateId, jobId, user.role]);
             await client.query("COMMIT");
+            // Real time: a new request in their Requests → Received
+            realtime.matchingChanged(isCandidate ? job.employer_id : candidateId, ["received"]);
             const row = saved.rows[0];
             return middleware.sendSuccess(res, "rest_request_sent", {
                 request: { id: row.id, status: row.status, created_at: row.created_at, expires_at: row.expires_at, days_left: daysLeft(row.expires_at) },
@@ -560,6 +612,7 @@ const matchingModule = {
             const requests = result.rows
                 .map((row, i) => ({
                     id: row.id,
+                    source: "request",
                     status: row.status,
                     created_at: row.created_at,
                     expires_at: row.expires_at,
@@ -567,6 +620,22 @@ const matchingModule = {
                     card: cards[i],
                 }))
                 .filter((item) => item.card);
+
+            // Recruiters: job seekers who pressed Apply on their jobs are in the same box (answered with
+            // /matching/applications/:id/accept | decline). They don't expire
+            if (!isCandidate && box === "received") {
+                const applications = await loadWaitingApplications(userId);
+                const appCards = await cardsFor(user, applications);
+                applications.forEach((row, i) => {
+                    if (appCards[i]) {
+                        requests.push({
+                            id: row.id, source: "application", status: PENDING, created_at: row.created_at,
+                            expires_at: null, days_left: null, card: appCards[i],
+                        });
+                    }
+                });
+                requests.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+            }
             return middleware.sendSuccess(res, "rest_keywords_success", { requests });
         } catch (error) {
             return middleware.sendServerError(res, "matchingModule.listRequests", error);
@@ -613,16 +682,82 @@ const matchingModule = {
                 "UPDATE match_requests SET status = $2, responded_at = NOW() WHERE id = $1",
                 [requestId, accept ? ACCEPTED : DECLINED],
             );
+            // Real time: the side that sent the request (a job seeker's application may be shortlisted too)
+            const requesterId = row.from_role === ROLES.CANDIDATE ? row.candidate_id : row.employer_id;
             if (!accept) {
                 await client.query("COMMIT");
+                realtime.matchingChanged(requesterId, ["sent"]);
                 return middleware.sendSuccess(res, "rest_request_declined", { declined: true });
             }
             const matchId = await createMatch(client, row);
+            await closeOtherWaysIn(client, row.candidate_id, row.job_id);
             await client.query("COMMIT");
+            realtime.matchingChanged(requesterId, row.from_role === ROLES.CANDIDATE ? ["sent", "matches", "applied"] : ["sent", "matches"]);
             return middleware.sendSuccess(res, "rest_matched", { match: await matchItem(user, matchId) });
         } catch (error) {
             await client.query("ROLLBACK").catch(() => {});
             return middleware.sendServerError(res, "matchingModule.answer", error);
+        } finally {
+            client.release();
+        }
+    },
+
+    // A recruiter answers an application (Requests → Received, source "application"). Accept → a match (the card
+    // opens up, chat starts) and the application is shortlisted; decline → rejected (the job seeker sees it in Applied)
+    async acceptApplication(request, res) {
+        return matchingModule.answerApplication(request, res, true);
+    },
+
+    async declineApplication(request, res) {
+        return matchingModule.answerApplication(request, res, false);
+    },
+
+    async answerApplication(request, res, accept) {
+        const userId = request.loginUser.id;
+        const applicationId = idFrom(request.params.id);
+        if (!applicationId) {
+            return middleware.sendError(res, "rest_application_not_found");
+        }
+        const client = await db.connect();
+        try {
+            const user = await loadUser(userId);
+            await client.query("BEGIN");
+            const found = await client.query(
+                `SELECT a.id, a.candidate_id, a.job_id, a.status, j.employer_id FROM job_applications a
+                 JOIN jobs j ON j.id = a.job_id AND j.is_deleted = 0
+                 WHERE a.id = $1 FOR UPDATE OF a`,
+                [applicationId],
+            );
+            const row = found.rows[0];
+            if (!row || Number(row.employer_id) !== userId || row.status !== APPLICATION_STATUS.APPLIED) {
+                await client.query("ROLLBACK");
+                return middleware.sendError(res, "rest_application_not_found");
+            }
+            if (!accept) {
+                await client.query("UPDATE job_applications SET status = $2 WHERE id = $1", [applicationId, APPLICATION_STATUS.REJECTED]);
+                await client.query("COMMIT");
+                realtime.matchingChanged(row.candidate_id, ["applied"]); // Real time: Jobs → Applied shows it
+                return middleware.sendSuccess(res, "rest_application_declined", { declined: true });
+            }
+            const [people, jobs] = await Promise.all([loadCandidates([Number(row.candidate_id)]), loadJobs([Number(row.job_id)])]);
+            const person = people.get(Number(row.candidate_id));
+            const job = jobs.get(Number(row.job_id));
+            if (!person || !job) {
+                await client.query("ROLLBACK");
+                return middleware.sendError(res, "rest_application_not_found");
+            }
+            const fit = fitScore(fitInput(person), person.candidate_type, job);
+            const matchId = await createMatch(client, {
+                candidate_id: row.candidate_id, employer_id: userId, job_id: row.job_id, id: null, fit_score: fit.score,
+            });
+            await closeOtherWaysIn(client, row.candidate_id, row.job_id);
+            await client.query("COMMIT");
+            // Real time: the job seeker's match, Applied status, and a request of theirs for this job now accepted
+            realtime.matchingChanged(row.candidate_id, ["matches", "applied", "sent"]);
+            return middleware.sendSuccess(res, "rest_matched", { match: await matchItem(user, matchId) });
+        } catch (error) {
+            await client.query("ROLLBACK").catch(() => {});
+            return middleware.sendServerError(res, "matchingModule.answerApplication", error);
         } finally {
             client.release();
         }

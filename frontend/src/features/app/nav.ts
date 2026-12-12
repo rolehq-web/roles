@@ -20,6 +20,22 @@ export const NAV: Record<Role, Array<[string, NavItem[]]>> = {
       ...(FEATURES.blogs ? [{ label: 'Blogs', icon: 'edit' as IconName, href: ROUTES.blogs }] : []),
       { label: 'Account', icon: 'user', href: ROUTES.account },
     ]],
+    ...(FEATURES.screens ? ([
+      ['Screens', [
+        { label: 'Company profile', icon: 'grid', href: ROUTES.profile('meraki') },
+        { label: 'Match reveal', icon: 'star', href: ROUTES.reveal },
+        { label: 'Hire announcement', icon: 'check', href: ROUTES.hire },
+        { label: 'Live counter', icon: 'grid', href: ROUTES.counter },
+      ]],
+      ['Pop-ups', [
+        m('filters', 'Filters', 'filter'),
+        m('rules', 'How Credits work', 'coin'),
+        m('badge', 'Recruiter badge', 'star'),
+        m('fit', 'Match breakdown', 'pair'),
+        m('jd', 'Job description', 'file'),
+        m('report', 'Report an account', 'flag'),
+      ]],
+    ] as Array<[string, NavItem[]]>) : []),
   ],
   employer: [
     ['The app', [
@@ -32,6 +48,23 @@ export const NAV: Record<Role, Array<[string, NavItem[]]>> = {
       ...(FEATURES.blogs ? [{ label: 'Blogs', icon: 'edit' as IconName, href: ROUTES.blogs }] : []),
       { label: 'Account', icon: 'user', href: ROUTES.account },
     ]],
+    ...(FEATURES.screens ? ([
+      ['Screens', [
+        { label: 'Candidate profile', icon: 'grid', href: ROUTES.profile('aarav') },
+        { label: 'Match reveal', icon: 'star', href: ROUTES.reveal },
+        { label: 'Hire announcement', icon: 'check', href: ROUTES.hire },
+        { label: 'Badge unlocked', icon: 'star', href: ROUTES.tier },
+        { label: 'Live counter', icon: 'grid', href: ROUTES.counter },
+      ]],
+      ['Pop-ups', [
+        m('filters', 'Filters', 'filter'),
+        m('rules', 'How Credits work', 'coin'),
+        m('fit', 'Match breakdown', 'pair'),
+        m('notes', 'Private notes', 'note', ROUTES.matches),
+        m('meeting', 'Schedule a meeting', 'cal', ROUTES.chat),
+        m('report', 'Report an account', 'flag'),
+      ]],
+    ] as Array<[string, NavItem[]]>) : []),
   ],
 };
 

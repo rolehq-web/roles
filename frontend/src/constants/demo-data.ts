@@ -32,7 +32,11 @@ export interface LiveCard {
   jobId: number;
   candidateId?: number;
   requestId?: number;
+  /** An application to answer (the job seeker pressed Apply): POST /matching/applications/:id/accept | decline */
+  applicationId?: number;
   matchId?: number;
+  /** When the match was made (GET /matching/matches). */
+  matchedAt?: string;
   passId?: number;
   card: import('@/types/api').MatchCard;
 }
@@ -41,6 +45,9 @@ export interface ReceivedRequest {
   id: string;
   d: string;
   exp: number;
+  /** An application (Apply), not a request: it doesn't expire. ago = days since they applied */
+  applied?: boolean;
+  ago?: number;
   start?: number;
   job?: number;
 }

@@ -210,7 +210,7 @@ export function Discover() {
         {!x ? (
           !loaded ? (
             <div className="dempty">
-              <Loader label="Loading your deck…" />
+              <Loader quote label="Loading your deck…" />
             </div>
           ) : unfiltered > 0 ? (
             <div className="dempty">

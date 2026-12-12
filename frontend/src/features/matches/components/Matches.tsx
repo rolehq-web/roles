@@ -1,6 +1,6 @@
 'use client';
 import { Loader } from '@/components/ui/Loader';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { ROUTES } from '@/constants/routes';
@@ -12,7 +12,7 @@ import { useApp, allDeck, findProfile, openProfile } from '@/store/app-store';
 import type { Profile } from '@/constants/demo-data';
 import { SwipeCard } from '@/features/app/components/SwipeCard';
 import { DeckTable } from '@/features/discover/components/DeckTable';
-import { replayClass, useCardDrag, useDeckGestures, useFitDeck } from '@/features/discover/hooks/useCardDrag';
+import { replayClass, useCardDrag, useDeckGestures } from '@/features/discover/hooks/useCardDrag';
 import { useMatchingSync } from '@/features/matching/hooks';
 import { FEATURES } from '@/constants/features';
 
@@ -37,7 +37,19 @@ function EmptyState({ icon, title, text }: { icon: IconName; title: string; text
   );
 }
 
-/** Your matches as cards on the table: swipe only browses them. */
+/** "11 Dec 2026" */
+const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null);
+
+/** Who to reach after a match: the job seeker (recruiters see them) or the recruiter (job seekers see them). */
+function contactOf(x: Profile): { name?: string; email?: string; phone?: string } | null {
+  const card = x.live?.card;
+  if (!card) return null;
+  if (card.kind === 'job') return card.recruiter ? { name: card.recruiter.full_name, email: card.recruiter.email, phone: card.recruiter.phone } : null;
+  return card.person.email || card.person.phone ? { email: card.person.email, phone: card.person.phone } : null;
+}
+
+/** Your matches: one card at full size on the table, and beside it what the match is about and what to do next.
+ *  Swipe, the arrows or ← → only browse; nothing is accepted or rejected here. */
 function MatchDeck({ list }: { list: Profile[] }) {
   const role = useRole();
   const mIdx = useApp((s) => s.mIdx[role]);
@@ -47,6 +59,7 @@ function MatchDeck({ list }: { list: Profile[] }) {
   const i = ((mIdx % n) + n) % n;
   const x = list[i];
   const one = n < 2;
+  const cand = role === 'candidate';
 
   const jump = useCallback(
     (d: number) => {
@@ -66,53 +79,98 @@ function MatchDeck({ list }: { list: Profile[] }) {
   const onRight = useCallback(() => jump(-1), [jump]);
   useCardDrag(card, { enabled: () => enabled() && n > 1, onLeft, onRight });
   useDeckGestures({ enabled, onArrow: jump, onSlide: jump });
-  useFitDeck([x?.id]);
+
+  const contact = contactOf(x);
+  const matchedOn = day(x.live?.matchedAt);
+  // the same job seeker matched for your other jobs (one chat for all of them)
+  const alsoFor = cand ? [] : list.filter((p) => p.id !== x.id && p.live?.candidateId && p.live.candidateId === x.live?.candidateId).map((p) => p.role);
 
   return (
     <DeckTable matches>
-      <div className="dhint">{one ? 'Your match' : 'Swipe the card, tap the arrows, or use ← →'}</div>
-      <div className="drow">
-        <div className="dcol">
-          <div id="mdeckwrap">
-            <SwipeCard key={x.id} ref={card} x={x} id="msw" hideProfileLink>
-              <div className="macts">
-                <button className="btn clay sm grow" onClick={() => openChat(x.id)}>
-                  Open chat
+      <div className="msp">
+        <div id="mdeckwrap" className="msp-card">
+          <SwipeCard key={x.id} ref={card} x={x} id="msw" hideProfileLink />
+        </div>
+
+        <aside className="msp-side" aria-label="About this match">
+          <div className="msp-top">
+            <span className="msp-count">{one ? 'Your match' : `Match ${i + 1} of ${n}`}</span>
+            {!one && (
+              <div className="msp-arrows">
+                <button className="msp-arrow" aria-label="Previous match" onClick={() => jump(-1)}>
+                  <span style={{ transform: 'rotate(180deg)', display: 'grid' }}>
+                    <Icon name="chev" size={18} />
+                  </span>
                 </button>
-                <button className="btn line sm" onClick={() => openProfile(x.id)}>
-                  Profile
+                <button className="msp-arrow" aria-label="Next match" onClick={() => jump(1)}>
+                  <Icon name="chev" size={18} />
                 </button>
-                {role === 'employer' && FEATURES.notes && (
-                  <button className="btn line sm" onClick={() => openModal('notes', x.id)}>
-                    Notes
-                  </button>
-                )}
               </div>
-            </SwipeCard>
+            )}
           </div>
-          {!one && (
-            <div className="dacts">
-              <button className="coin mnav" aria-label="Previous match" onClick={() => jump(-1)}>
-                <span style={{ transform: 'rotate(180deg)' }}>
-                  <Icon name="chev" size={22} />
-                </span>
-              </button>
-              <button className="coin mnav" aria-label="Next match" onClick={() => jump(1)}>
-                <span>
-                  <Icon name="chev" size={22} />
-                </span>
-              </button>
+
+          <div className="msp-badge">
+            <Icon name="check" size={14} />
+            Matched{matchedOn ? ' on ' + matchedOn : ''}
+          </div>
+          <h2 className="msp-name">{x.name}</h2>
+          <p className="msp-for">
+            {cand ? 'Rôle' : 'For your job'}: <b>{x.role || '—'}</b>
+          </p>
+          {alsoFor.length > 0 && <p className="msp-also">Also matched for {alsoFor.join(', ')}. One chat for all of them.</p>}
+
+          {!x.browse && (
+            <button className="msp-fit" onClick={() => openModal('fit', x.id)}>
+              <span className="msp-fitbar">
+                <i style={{ width: Math.max(4, x.fit) + '%' }} />
+              </span>
+              <b>{x.fit}% fit</b>
+              <span className="msp-why">Why?</span>
+            </button>
+          )}
+
+          {contact && (
+            <div className="msp-contact">
+              <div className="msp-lbl">{cand ? 'Recruiter' : 'Contact'}</div>
+              {cand && contact.name && <div className="msp-line">{contact.name}</div>}
+              {contact.email && (
+                <a className="msp-line" href={'mailto:' + contact.email}>
+                  {contact.email}
+                </a>
+              )}
+              {contact.phone && (
+                <a className="msp-line" href={'tel:' + contact.phone.replace(/\s+/g, '')}>
+                  {contact.phone}
+                </a>
+              )}
             </div>
           )}
-          <div className="mdots">
-            {list.map((p, k) => (
-              <i key={p.id} className={k === i ? 'on' : ''} />
-            ))}
-            <span>
-              Match {i + 1} of {n}
-            </span>
+
+          <div className="msp-acts">
+            <button className="btn clay full" onClick={() => openChat(x.id)}>
+              <Icon name="chat" size={17} />
+              Open chat
+            </button>
+            <div className="msp-row">
+              <button className="btn line sm grow" onClick={() => (cand ? openModal('jd', x.id) : openProfile(x.id))}>
+                {cand ? 'Job details' : 'Full profile'}
+              </button>
+              {role === 'employer' && FEATURES.notes && (
+                <button className="btn line sm grow" onClick={() => openModal('notes', x.id)}>
+                  Notes
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+
+          {!one && (
+            <div className="mdots msp-dots">
+              {list.map((p, k) => (
+                <i key={p.id} className={k === i ? 'on' : ''} />
+              ))}
+            </div>
+          )}
+        </aside>
       </div>
     </DeckTable>
   );
@@ -157,7 +215,7 @@ export function Matches() {
             <EmptyState icon="pair" title="No matches yet" text="When a request is accepted on either side, the match shows up here as a card." />
           ) : (
             <div className="panel mempty">
-              <Loader label="Loading your matches…" />
+              <Loader quote label="Loading your matches…" />
             </div>
           )}
         </div>
@@ -174,72 +232,92 @@ export function Matches() {
       </div>
       <div className="mt24">
         {!loaded ? (
-          <Loader label={tab === 'table' ? 'Loading your cards…' : 'Loading the cards you rejected…'} />
+          <Loader quote label={tab === 'table' ? 'Loading your cards…' : 'Loading the cards you rejected…'} />
         ) : tab === 'table' ? (
-          <div className="tblw"><table className="tbl">
-            <thead>
-              <tr>
-                <th>{cand ? 'Company' : 'Job seeker'}</th>
-                <th>Rôle</th>
-                <th>{cand ? 'Pay' : 'Experience'}</th>
-                <th>Location</th>
-                <th>{cand ? 'Contract' : 'Looking for'}</th>
-                <th>Fit</th>
-                <th>Status</th>
-                {!cand && FEATURES.notes && <th>Notes</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {all.map((x) => {
-                const acc = matched.indexOf(x.id) >= 0;
-                return (
-                  <tr key={x.id} className="hov" tabIndex={0} onClick={() => openProfile(x.id)} onKeyDown={(e) => e.key === 'Enter' && openProfile(x.id)}>
-                    <td>
-                      <b>{x.name}</b>
-                    </td>
-                    <td>{x.role || '—'}</td>
-                    <td>{x.stats[0]?.[1]}</td>
-                    <td>{x.stats[1]?.[1]}</td>
-                    <td>{x.stats[2]?.[1]}</td>
-                    <td>{x.browse ? '—' : x.fit + '%'}</td>
-                    <td>
-                      <span className={'stp ' + (acc ? 'a' : 'p')}>
-                        {acc ? (
-                          <>
-                            <Icon name="check" size={13} />
-                            Matched
-                          </>
-                        ) : (
-                          'Not yet'
-                        )}
-                      </span>
-                    </td>
-                    {!cand && FEATURES.notes && (
-                      <td>
-                        {acc ? (
-                          <button
-                            className="iconb"
-                            style={{ color: 'var(--text)', borderColor: 'var(--line)' }}
-                            aria-label={'Notes on ' + x.name}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openModal('notes', x.id);
-                            }}
-                          >
-                            <Icon name="note" size={16} />
-                          </button>
-                        ) : (
-                          <span className="muted" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
-                            After a match
+          <div className="tblw">
+            <table className="tbl ctbl">
+              <thead>
+                <tr>
+                  <th>{cand ? 'Company' : 'Job seeker'}</th>
+                  <th>Rôle</th>
+                  <th>{cand ? 'Pay' : 'Experience'}</th>
+                  <th>Location</th>
+                  <th>{cand ? 'Contract' : 'Looking for'}</th>
+                  <th>Fit</th>
+                  <th>Status</th>
+                  {!cand && FEATURES.notes && <th className="c">Notes</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {all.map((x, k) => {
+                  const acc = matched.indexOf(x.id) >= 0;
+                  // a heading row where the matches end and the rest of your cards begin
+                  const head = k === 0 ? (acc ? 'Your matches' : 'Not matched yet') : acc !== (matched.indexOf(all[k - 1].id) >= 0) ? 'Not matched yet' : null;
+                  return (
+                    <Fragment key={x.id}>
+                      {head && (
+                        <tr className="tsec">
+                          <td colSpan={!cand && FEATURES.notes ? 8 : 7}>
+                            {head}
+                            <span>{head === 'Your matches' ? list.length : all.length - list.length}</span>
+                          </td>
+                        </tr>
+                      )}
+                      <tr className={acc ? 'hov tm' : 'hov'} tabIndex={0} onClick={() => openProfile(x.id)} onKeyDown={(e) => e.key === 'Enter' && openProfile(x.id)}>
+                        <td>
+                          <div className="tnm">
+                            <Avatar ini={x.ini} color={x.color} round size="s" />
+                            <b>{x.name}</b>
+                          </div>
+                        </td>
+                        <td className="tro">{x.role || '—'}</td>
+                        <td>{x.stats[0]?.[1]}</td>
+                        <td>{x.stats[1]?.[1]}</td>
+                        <td>{x.stats[2]?.[1]}</td>
+                        <td>
+                          {x.browse ? (
+                            '—'
+                          ) : (
+                            <span className="fitc">
+                              <span className="fitc-bar">
+                                <i style={{ width: Math.max(4, x.fit) + '%' }} />
+                              </span>
+                              {x.fit}%
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <span className={'stp ' + (acc ? 'a' : 'p')}>
+                            {acc && <Icon name="check" size={13} />}
+                            {acc ? 'Matched' : 'Not yet'}
                           </span>
+                        </td>
+                        {!cand && FEATURES.notes && (
+                          <td className="c">
+                            {acc ? (
+                              <button
+                                className="tnote"
+                                aria-label={'Notes on ' + x.name}
+                                title={'Notes on ' + x.name}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openModal('notes', x.id);
+                                }}
+                              >
+                                <Icon name="note" size={15} />
+                              </button>
+                            ) : (
+                              <span className="tdim">After a match</span>
+                            )}
+                          </td>
                         )}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table></div>
+                      </tr>
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         ) : rejected.length ? (
           <div style={{ maxWidth: 720 }}>
             {rejected.map((id) => {

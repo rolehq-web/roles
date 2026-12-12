@@ -12,9 +12,23 @@ import { matchingService } from '@/services/matching.service';
 import { errMsg } from '@/services/api-client';
 import type { MyJob } from '@/types/api';
 import { founderLimits } from '@/features/onboarding/actions';
-import { JOB_TYPE, WORK_MODE, jobTypeOf, payText, salaryRange, splitDescription, workModeOf } from '../lib/job-utils';
+import { JOB_TYPE, MAX_SALARY, WORK_MODE, jobTypeOf, payRupees, payText, splitDescription, workModeOf } from '../lib/job-utils';
 import { useJobs } from '../store';
 import { accountService } from '@/services/account.service';
+
+const PAY_HELP =
+  'Write the salary as a yearly range in lakh (₹8–12 LPA), a yearly amount in rupees (₹6,00,000) or a monthly amount (₹20,000 / month), or write "Not disclosed".';
+const PAY_FORMATS = 'You can write: 8–12 LPA · 6 lakh · ₹6,00,000 · ₹20,000 / month · 20k pm · Not disclosed. Numbers only, with LPA, lakh, k or / month.';
+
+/** The line under the salary box: what can be typed, then what it will be saved as (or what is wrong). */
+function payHint(text: string, type: string): string {
+  if (!text.trim()) return PAY_FORMATS;
+  if (/disclosed/i.test(text)) return '✓ Saved as Not disclosed.';
+  const r = payRupees(text);
+  if (!r) return '⚠ No amount found. ' + PAY_FORMATS;
+  if (r[1] > MAX_SALARY) return '⚠ That is more than ₹100 crore a year. Check the zeros, or write it in LPA (e.g. 8–12 LPA).';
+  return '✓ Saved as ' + payText({ salary_min: r[0], salary_max: r[1], job_type: jobTypeOf(type) } as Parameters<typeof payText>[0]) + '.';
+}
 
 const MAX_SKILLS = 10;
 const MAX_SKILL = 32;
@@ -157,10 +171,12 @@ export function PostJobForm() {
       strengths: f.good.trim() || null,
       growth_areas: f.hard.trim() || null,
     };
-    const sal = salaryRange(p.replace(/lpa/i, 'LPA'));
+    const sal = payRupees(p);
+    if (!sal && !/disclosed/i.test(p)) return setErr('Salary: no amount found. ' + PAY_HELP);
+    if (sal && sal[1] > MAX_SALARY) return setErr('Salary: that is more than ₹100 crore a year. ' + PAY_HELP);
     if (sal) {
-      body.salary_min = Math.round(sal[0] * 100000);
-      body.salary_max = Math.round(sal[1] * 100000);
+      body.salary_min = sal[0];
+      body.salary_max = sal[1];
     }
 
     setErr('');
@@ -210,7 +226,7 @@ export function PostJobForm() {
             <Field label="Location *" placeholder="e.g. Mumbai · Hybrid" style={{ marginBottom: 14 }} value={f.l} onChange={set('l')} />
           </div>
         </div>
-        <Field label="Salary / stipend *" placeholder="e.g. ₹8–12 LPA or ₹20,000 / month" style={{ marginBottom: 14 }} value={f.p} onChange={set('p')} />
+        <Field label="Salary / stipend *" placeholder="e.g. ₹8–12 LPA or ₹20,000 / month" hint={payHint(f.p, f.y)} style={{ marginBottom: 14 }} value={f.p} onChange={set('p')} maxLength={64} />
         <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
           <div className="grow">
             <Field label="Experience from (years)" inputMode="numeric" placeholder="e.g. 2" style={{ marginBottom: 14 }} value={f.emin} onChange={(e) => setF((v) => ({ ...v, emin: e.target.value.replace(/\D/g, '').slice(0, 2) }))} />

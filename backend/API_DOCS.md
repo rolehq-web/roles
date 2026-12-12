@@ -56,6 +56,23 @@ Sign-up email code ("Send code" next to Email). Refused when the email already h
 ```
 Response `data`: `{ "expires_in_seconds": 300, "resend_after_seconds": 60 }`
 
+### POST `/auth/verify-otp`
+"Verify" next to a sign-up code. One API for both: send the email **or** the number, with its code.
+```json
+{ "email": "rahul@gmail.com", "otp": "123456" }
+{ "country_code": "+91", "mobile_number": "9876543210", "otp": "123456" }
+```
+Response `data`:
+```json
+{ "type": "email", "verified_token": "812.1797000000.Xk…", "expires_in_seconds": 1800 }
+```
+- Keep `verified_token` for `/auth/signup` (`email_token` / `mobile_token`). It works 30 minutes and only for that
+  email / number. The code is used up by sign-up, not here.
+- Wrong / expired code → `code: 0` (`rest_invalid_otp`, `rest_expired_otp`, `rest_otp_attempts_exceeded`),
+  `data: { "field": "email" }` or `{ "field": "mobile" }`. Taken since the code was sent → `rest_email_already_exists`
+  / `rest_user_mobile_already_exists`.
+- 40 / 15 min per IP, plus 5 guesses per code.
+
 ### POST `/auth/signup`
 ```json
 {
@@ -65,8 +82,8 @@ Response `data`: `{ "expires_in_seconds": 300, "resend_after_seconds": 60 }`
   "password": "abc12345",
   "country_code": "+91",
   "mobile_number": "9876543210",
-  "otp": "123456",
-  "email_otp": "123456",
+  "email_token": "<verified_token from /auth/verify-otp with the email>",
+  "mobile_token": "<verified_token from /auth/verify-otp with the number>",
   "is_adult": true,
   "accept_terms": true,
   "accept_reference_check": true,
@@ -77,8 +94,9 @@ Response `data`: `{ "expires_in_seconds": 300, "resend_after_seconds": 60 }`
 - `role`: `candidate` | `employer`
 - `password`: min 1 letter + 1 number
 - `accept_reference_check`: candidate only
-- `otp`: the SMS code, `email_otp`: the email code (both required). A wrong code → `code: 0`,
-  `data: { "field": "otp" }` or `{ "field": "email_otp" }`.
+- `email_token`, `mobile_token`: both required, so the account is created only when the email and the number are
+  both verified. Missing, wrong, expired or already used → `code: 0`, `rest_email_not_verified` with
+  `data: { "field": "email" }` or `rest_mobile_not_verified` with `{ "field": "mobile" }` (send a new code, verify again).
 - Optional device fields: `device_uid`, `device_type` (`web`|`android`|`ios`), `device_name`, `device_model`, `os_version`, `app_version`, `push_token`
 
 ### POST `/auth/login`
@@ -397,9 +415,11 @@ resume open up only then.
 | GET `/matching/deck` | recruiters: `?job_id=` (optional) | `{ "cards": [card], "job_id": 166, "can_request": true }` best fit first; job seekers also get `credits`; recruiters get `swipes_today` (founders in limited access, else `null`) |
 | POST `/matching/swipe` | `{ "job_id": 166, "candidate_id": 44 (recruiters), "action": "pass" \| "request" }` | `{ "passed": true }`, `{ "request": { "id", "expires_at", "days_left" } }` or `{ "match": match }`; job seekers' request / match answers also carry `credits`; founders in limited access get `swipes_today` (after this swipe) |
 | GET `/matching/credits` | job seekers | `{ "credits": { "plan": "free", "weekly": 10, "used": 3, "left": 7, "resets_at": "2026-12-13T18:30:00.000Z" } }` |
-| GET `/matching/requests` | `?box=received\|sent` | `{ "requests": [{ "id", "status", "created_at", "expires_at", "days_left", "card" }] }` |
+| GET `/matching/requests` | `?box=received\|sent` | `{ "requests": [{ "id", "source", "status", "created_at", "expires_at", "days_left", "card" }] }`. `source`: `request` (a swipe) or, in a recruiter's received box, `application` (the job seeker pressed Apply; `id` = the application id, `expires_at` / `days_left` null) |
 | POST `/matching/requests/:id/accept` | – | `{ "match": { "id", "matched_at", "card" } }` |
 | POST `/matching/requests/:id/decline` | – | `{ "declined": true }` |
+| POST `/matching/applications/:id/accept` | recruiters | `{ "match": { "id", "matched_at", "card" } }`: the application becomes `shortlisted`; `rest_application_not_found` when it isn't theirs or was answered already |
+| POST `/matching/applications/:id/decline` | recruiters | `{ "declined": true }`: the application becomes `rejected` |
 | GET `/matching/matches` | – | `{ "matches": [{ "id", "matched_at", "card" }] }` (cards with names and contact details) |
 | GET `/matching/matches/:id/resume` | recruiters | `{ "url", "file_name" }` (Cloudinary) or the file itself |
 | GET `/matching/passes` | – | `{ "passes": [{ "id", "card" }] }` |
@@ -426,9 +446,18 @@ Passes are free, and so is a match with a recruiter who asked first. None left �
 | POST `/chats/:matchId/files` | form-data `file` (PDF, JPG, PNG, DOC, DOCX, 10 MB) | `{ "message": message }` |
 | GET `/chats/:matchId/messages/:messageId/file` | – | `{ "url", "file_name" }` (Cloudinary) or the file itself |
 | POST `/chats/:matchId/read` | `{ "message_id": 42 }` | `{ "read_id": 42 }` |
+| POST `/chats/realtime-ticket` | – | `{ "ticket", "url": "wss://…/ws", "expires_in_seconds": 60 }` |
 
 Message: `{ "id", "kind": "text" | "file" | "resume", "text", "file": { "name", "type", "size" } | null, "mine", "created_at" }`.
-Poll `?after=<last id>` every few seconds while a chat is open.
+**Real time:** open a WebSocket at `url + "?ticket=" + ticket` within 60 s (from the frontend's origin). The server sends JSON events (the app sends only "typing", below):
+- `{ "type": "ready" }`: connected (catch up: reload the list and `?after=<last id>` of the open chat)
+- `{ "type": "message:new", "chat_id", "message": message }`: a new message in that chat (yours from another tab too: `mine: true`)
+- `{ "type": "chat:read", "chat_id", "seen_up_to" }`: the other side has read up to that id ("Seen")
+- `{ "type": "matching:changed", "lists": ["received" | "sent" | "matches" | "applied"] }`: a request, match or application changed: load only those lists again (`/matching/requests?box=received|sent`, `/matching/matches`, `/jobs/applications`), never the deck. Wait ~2 s to merge several events
+
+The app may send `{ "type": "typing", "chat_id" }` while writing (at most every 2.5 s; the server handles one per second per socket): the other side gets `{ "type": "typing", "chat_id" }` (show "typing…" ~4 s). Nothing else sent is read.
+
+Closed with code 4001 when the device logs out or the account can no longer use the app. Reconnect with a new ticket (wait 1, 2, 4… s). While the socket is down, poll `?after=<last id>` every few seconds.
 
 ---
 

@@ -19,6 +19,7 @@ export default {
         "/api/v1/auth/signup",
         "/api/v1/auth/login",
         "/api/v1/auth/send-email-otp",
+        "/api/v1/auth/verify-otp",
         "/api/v1/auth/forgot-password",
         "/api/v1/auth/reset-password",
         "/api/v1/jobs/guest", // job listing + job detail for visitors who haven't signed up
@@ -30,6 +31,7 @@ export default {
     RATE_LIMITS: {
         SEND_OTP: { max: 20, minutes: 15 },
         SIGNUP: { max: 20, minutes: 15 },
+        VERIFY_OTP: { max: 40, minutes: 15 }, // "Verify" next to a sign-up code (each code also has OTP_MAX_ATTEMPTS)
         LOGIN: { max: 30, minutes: 15 },
         PASSWORD_RESET: { max: 20, minutes: 15 }, // forgot-password + reset-password
         ACCOUNT: { max: 20, minutes: 15 },        // change email / phone (codes + password checks), delete account
@@ -138,8 +140,47 @@ export default {
     FREE_MAIL_DOMAINS: ["gmail.com", "googlemail.com", "yahoo.com", "yahoo.in", "yahoo.co.in", "ymail.com", "outlook.com",
         "hotmail.com", "live.com", "msn.com", "rediffmail.com", "icloud.com", "me.com", "proton.me", "protonmail.com",
         "aol.com", "zoho.com", "gmx.com", "mail.com", "yandex.com"],
+    // Cities with more than one name (lowercase; the first is today's official name). The fit score's location check
+    // treats every name of a group as the same city (config/fitScore.js citySpellings). Only whole renames / common
+    // spellings: no short forms that could appear inside other words
+    CITY_ALIASES: [
+        ["bengaluru", "bangalore"],
+        ["mumbai", "bombay"],
+        ["chennai", "madras"],
+        ["kolkata", "calcutta"],
+        ["gurugram", "gurgaon"],
+        ["pune", "poona"],
+        ["vadodara", "baroda"],
+        ["thiruvananthapuram", "trivandrum"],
+        ["kochi", "cochin"],
+        ["mysuru", "mysore"],
+        ["mangaluru", "mangalore"],
+        ["puducherry", "pondicherry"],
+        ["varanasi", "benares", "banaras"],
+        ["prayagraj", "allahabad"],
+        ["visakhapatnam", "vizag", "vishakhapatnam"],
+        ["kozhikode", "calicut"],
+        ["belagavi", "belgaum"],
+        ["hubballi", "hubli"],
+        ["guwahati", "gauhati"],
+        ["shimla", "simla"],
+        ["ahmedabad", "amdavad"],
+        ["bhubaneswar", "bhubaneshwar"],
+        ["tiruchirappalli", "trichy", "tiruchirapalli"],
+        ["delhi", "new delhi"],
+    ],
     // "Domain live": DNS lookup of the company domain gives up after this long
     DOMAIN_CHECK_TIMEOUT_MS: 4000,
+    // Emails (config/mail.js): sent through Brevo's HTTP API when BREVO_API_KEY is set, otherwise over SMTP
+    MAIL: {
+        BREVO_API_URL: "https://api.brevo.com/v3",
+        TIMEOUT_MS: 10000,
+        // How long the answer to "is MAIL_FROM a verified sender in Brevo?" is kept before asking Brevo again
+        SENDER_CHECK_MINUTES: 60,
+        // The rôle. logo at the top of every email: frontend/public/assets/logo.svg (cream letters for a dark band),
+        // kept on Cloudinary (public, brand/role-logo) as a PNG because mail apps don't show SVG. Empty = typed word mark
+        LOGO_URL: "https://res.cloudinary.com/b1r1edea/image/upload/c_scale,w_320/v1797050355/brand/role-logo.png",
+    },
     // verification_steps.status
     STEP_STATUS: { SUBMITTED: "submitted", VERIFIED: "verified", REJECTED: "rejected" },
     INSTITUTION_DOC_TYPES: ["id_card", "bonafide_letter", "graduation_certificate"],
@@ -186,6 +227,8 @@ export default {
     OTP_RESEND_SECONDS: 60,     // wait between two codes to one number
     OTP_MAX_PER_HOUR: 5,        // codes to one number per hour
     OTP_MAX_ATTEMPTS: 5,        // guesses per code; then a new code is needed
+    // How long a "verified" token from /auth/verify-otp works for /auth/signup (the rest of the form can take a while)
+    SIGNUP_VERIFIED_MINUTES: 30,
     // Outside production every OTP is this (common.generateOtp) and no SMS is sent
     DEV_OTP: "123456",
 
@@ -258,6 +301,10 @@ export default {
     // authenticated = never public: the backend reads them with a download link that works for LINK_SECONDS
     CLOUDINARY: {
         RESUME_FOLDER: "resumes",
+        // Verification documents: verification/<user id>/<uuid>, encrypted with FILE_ENCRYPTION_KEY before upload.
+        // verification_documents.stored_name = STORED_PREFIX + the public_id (no prefix = a file in DOCUMENT_DIR)
+        VERIFICATION_FOLDER: "verification",
+        STORED_PREFIX: "cld:",
         DELIVERY_TYPE: "authenticated",
         LINK_SECONDS: 300,
     },
@@ -288,6 +335,18 @@ export default {
         WEEKLY: 10,
     },
     // ---------- Chat (one thread per match) ----------
+    // Real-time chat (config/realtime.js): a WebSocket at PATH that only pushes events to the app
+    REALTIME: {
+        PATH: "/ws",
+        TICKET_SECONDS: 60,         // a ticket from POST /chats/realtime-ticket opens a socket only this long
+        PING_SECONDS: 30,           // dead connections (no pong) are dropped
+        RECHECK_SECONDS: 60,        // sockets of logged-out devices / blocked or deleted accounts are closed
+        MAX_PER_USER: 10,           // open sockets per account (tabs and devices)
+        MAX_PAYLOAD_BYTES: 1024,    // the app only sends "typing"; anything bigger closes the socket
+        // "typing…": at most one handled per socket per MIN_GAP_MS, and at most CHATS_PER_SOCKET different chats
+        // checked per socket (each chat is checked in the database once), so a client can't flood the database
+        TYPING: { MIN_GAP_MS: 1000, CHATS_PER_SOCKET: 50 },
+    },
     CHAT: {
         TEXT: 2000,                 // characters per message
         PAGE: 50,                   // messages per page (newest first)

@@ -137,6 +137,8 @@ const en = {
 	rest_request_not_found: "Request not found",
 	rest_request_expired: "This request has expired",
 	rest_request_declined: "Request declined",
+	rest_application_not_found: "Application not found",
+	rest_application_declined: "Application declined",
 	rest_swipe_passed: "Passed",
 	rest_pass_undone: "Restored to your deck",
 	rest_match_not_found: "Not found",
@@ -171,6 +173,10 @@ const en = {
 
 	// Sign-up email code, password reset, account (change email / phone, delete)
 	rest_signup_email_code_sent: "Code sent to your email",
+	rest_email_code_verified: "Email verified",
+	rest_mobile_code_verified: "Mobile number verified",
+	rest_email_not_verified: "Verify your email with the code first",
+	rest_mobile_not_verified: "Verify your mobile number with the SMS code first",
 	rest_reset_code_sent: "If an account uses this email, we have sent a code to it",
 	rest_password_reset: "Your password has been reset. Please log in with your new password",
 	rest_email_same: "This is already your email",

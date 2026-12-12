@@ -63,7 +63,7 @@ function RecruiterJobs() {
           Post a job
         </button>
       </div>
-      {!loaded && <Loader label="Loading your jobs…" />}
+      {!loaded && <Loader quote label="Loading your jobs…" />}
       {loaded && roles.map((r, i) => {
         const n = req.filter((x) => x.job === i).length;
         return (

@@ -11,6 +11,10 @@ import { DOC_STEP, IDENTITY_KEYS, type StepKey } from '../lib/flow';
 import { emailError, fileError, FREE_MAIL, nameError } from '../lib/validators';
 import { DemoCode } from '@/features/auth/components/DemoCode';
 import { checkDocuments, rememberDocuments } from '../lib/document-check';
+import { LoadingQuote } from '@/components/ui/LoadingQuote';
+import { UploadOverlay } from '@/components/ui/UploadOverlay';
+import { tipsFor } from '../lib/step-tips';
+import { StepTips } from './StepTips';
 
 const IMG_PDF = ['pdf', 'jpg', 'jpeg', 'png'];
 const DOCS = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'];
@@ -58,6 +62,10 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
   const setStatus = useSession((s) => s.setStatus);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
+  // upload progress 0–100 while files go up; null when nothing is uploading
+  const [pct, setPct] = useState<number | null>(null);
+  // names of the files going up, shown in the upload pop-up
+  const [busyFiles, setBusyFiles] = useState<string[]>([]);
   const [v, setV] = useState<Record<string, string>>({ docType: 'ID card', biz: 'Pvt Ltd' });
   const [step, setStep] = useState(0); // work email: 0 = email, 1 = code
   const [workEmail, setWorkEmail] = useState('');
@@ -70,6 +78,7 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
   const fail = (m: string) => {
     setErr(m);
     setBusy('');
+    setPct(null);
   };
 
   /** A successful step: save the new status, close, say what happened. */
@@ -81,6 +90,7 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
     }
     setStatus(j.data);
     setBusy('');
+    setPct(null);
     closeModal();
     toast(msg);
   };
@@ -101,17 +111,19 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
         if (m) return fail(k === 'co1' ? 'Document ' + (i + 1) + ': ' + m : m);
       }
       const files = inputs.flatMap((i) => (i?.files ? Array.from(i.files) : []));
+      setBusyFiles(files.map((f) => f.name));
       setBusy('Checking document…');
       const [m] = await Promise.all([checkDocuments(k, files), sleep(900)]);
       if (m) return fail(m);
 
       setBusy('Uploading…');
+      setPct(0);
       const fd = new FormData();
       files.forEach((f) => fd.append('files', f));
       if (k === 'inst') fd.append('doc_type', DOC_TYPE[val('docType')] || 'id_card');
       if (k === 'co1') fd.append('business_type', BUSINESS[val('biz')] || 'pvt_ltd');
       if (k === 'fl2') fd.append('business_type', 'opc');
-      const j = await onboardingService.documents(DOC_STEP[k as keyof typeof DOC_STEP], fd);
+      const j = await onboardingService.documents(DOC_STEP[k as keyof typeof DOC_STEP], fd, setPct);
       if (j.code === 1) rememberDocuments(k, files);
       return done(j, DONE_MSG[k] || 'Documents received');
     }
@@ -120,11 +132,13 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
       // The photo goes to the server only to be read by Digio; nothing from the card is saved.
       const m = nameError(val('aadhaarName'), 'your name as on your Aadhaar card') || fileError(f1.current?.files, AADHAAR[0], AADHAAR[1], AADHAAR[2]);
       if (m) return fail(m);
+      setBusyFiles([f1.current!.files![0].name]);
       setBusy('Checking your Aadhaar…');
+      setPct(0);
       const fd = new FormData();
       fd.append('aadhaar_name', val('aadhaarName').trim().replace(/\s+/g, ' '));
       fd.append('aadhaar_front', f1.current!.files![0]);
-      return done(await onboardingService.identity(fd), 'Identity verified');
+      return done(await onboardingService.identity(fd, setPct), 'Identity verified');
     }
 
     if (k === 'f1') {
@@ -177,6 +191,18 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
       <div className="warn" role="alert" style={{ display: err ? 'block' : 'none', marginBottom: 12 }}>
         {err}
       </div>
+      {busy && (isDoc || identity) && (
+        <UploadOverlay
+          title={identity ? 'Checking your Aadhaar' : busy === 'Checking document…' ? 'Checking your document' : 'Uploading your document'}
+          percent={pct}
+          files={busyFiles}
+          status={busy === 'Checking document…' ? 'Making sure it is the document asked for…' : undefined}
+          saving={identity ? 'Uploaded. Reading your card…' : undefined}
+          quote={<LoadingQuote variant="hero" />}
+        >
+          <StepTips tips={tipsFor(k, identity)} />
+        </UploadOverlay>
+      )}
       <div className="row">
         <button className="btn clay grow" disabled={!!busy} onClick={() => void submit()}>
           {busy || label}

@@ -75,7 +75,7 @@ function MeetingConfirmed() {
 }
 
 /** A file or shared resume from the backend: images load with the login token, the rest open on click. */
-function LiveAttachment({ m }: { m: Msg }) {
+function LiveAttachment({ m, seen }: { m: Msg; seen?: boolean }) {
   const [src, setSrc] = useState('');
   const img = !!m.file?.img;
   useEffect(() => {
@@ -108,12 +108,25 @@ function LiveAttachment({ m }: { m: Msg }) {
           </span>
         </button>
       )}
+      {seen !== undefined && <Ticks seen={seen} />}
     </div>
   );
 }
 
-/** One message in a chat thread. */
-export function Message({ m }: { m: Msg }) {
+/** Under your own messages: ✓ sent (not read yet), ✓✓ read by the other side. */
+function Ticks({ seen }: { seen: boolean }) {
+  return (
+    <span className={seen ? 'ticks seen' : 'ticks'} role="img" aria-label={seen ? 'Seen' : 'Sent, not seen yet'} title={seen ? 'Seen' : 'Sent'}>
+      <svg viewBox="0 0 18 11" width="17" height="11" aria-hidden="true">
+        <path d="M1 6l3.2 3.2L11 2.2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        {seen && <path d="M7.4 9.2L14.4 2.2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />}
+      </svg>
+    </span>
+  );
+}
+
+/** One message in a chat thread. seen: your own backend message has been read (undefined = no ticks). */
+export function Message({ m, seen }: { m: Msg; seen?: boolean }) {
   const router = useRouter();
   const conf = useApp((s) => s.conf);
   const confirmJoin = useApp((s) => s.confirmJoin);
@@ -124,7 +137,7 @@ export function Message({ m }: { m: Msg }) {
   );
   switch (m.k) {
     case 'attf': {
-      if (m.id) return <LiveAttachment m={m} />;
+      if (m.id) return <LiveAttachment m={m} seen={seen} />;
       const a = m.file!;
       return (
         <div className="bub me attb">
@@ -216,7 +229,12 @@ export function Message({ m }: { m: Msg }) {
         </div>
       );
     default:
-      return <div className={m.k === 'me' ? 'bub me' : 'bub'}>{m.text}</div>;
+      return (
+        <div className={m.k === 'me' ? 'bub me' : 'bub'}>
+          {m.text}
+          {seen !== undefined && <Ticks seen={seen} />}
+        </div>
+      );
   }
 }
 

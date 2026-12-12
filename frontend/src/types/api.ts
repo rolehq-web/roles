@@ -374,10 +374,12 @@ export type MatchCard = MatchJobCard | MatchCandidateCard;
 
 export interface MatchRequest {
   id: number;
+  /** request = a swipe; application = the job seeker pressed Apply (recruiters' received box only, no expiry) */
+  source?: 'request' | 'application';
   status: 'pending' | 'accepted' | 'declined' | 'expired';
   created_at: string;
-  expires_at: string;
-  days_left: number;
+  expires_at: string | null;
+  days_left: number | null;
   card: MatchCard;
 }
 
@@ -413,9 +415,12 @@ export interface ChatMessage {
 }
 
 export interface ChatSummary {
+  /** The chat's id: the oldest match of this job seeker + recruiter (any of their match ids works in the URLs). */
   match_id: number;
-  /** The same id as the match's card (job-<id> / c<user>-j<job>). */
+  /** The same id as that match's card (job-<id> / c<user>-j<job>). */
   card_id: string;
+  /** Every job this job seeker + recruiter matched for, oldest first: one chat for all of them. */
+  jobs: { match_id: number; job_id: number; title: string | null; card_id: string }[];
   status: 'active' | 'closed';
   unread: number;
   last_message: { id: number; kind: ChatMessage['kind']; preview: string; mine: boolean; created_at: string } | null;

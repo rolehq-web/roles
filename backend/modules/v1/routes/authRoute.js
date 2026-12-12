@@ -4,7 +4,7 @@ import middleware from "../../../middleware/middleware.js";
 import schemas from "../validation_rules/authValidation.js";
 import constant from "../../../config/constant.js";
 
-const { sendOtpSchema, sendEmailOtpSchema, signupSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema } = schemas;
+const { sendOtpSchema, sendEmailOtpSchema, verifyOtpSchema, signupSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema } = schemas;
 const { RATE_LIMITS } = constant;
 
 const authRoutes = express.Router();
@@ -22,6 +22,14 @@ authRoutes.post(
   middleware.rateLimiter(RATE_LIMITS.SEND_OTP.max, RATE_LIMITS.SEND_OTP.minutes),
   middleware.validateJoi(sendEmailOtpSchema),
   authController.sendEmailOtp,
+);
+
+// "Verify" next to the email code or the SMS code: checks one code, answers a token that /signup needs
+authRoutes.post(
+  "/verify-otp",
+  middleware.rateLimiter(RATE_LIMITS.VERIFY_OTP.max, RATE_LIMITS.VERIFY_OTP.minutes),
+  middleware.validateJoi(verifyOtpSchema),
+  authController.verifyOtp,
 );
 
 authRoutes.post(

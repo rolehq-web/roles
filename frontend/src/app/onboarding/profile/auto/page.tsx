@@ -24,6 +24,7 @@ import {
   missingFields,
 } from '@/features/profile/lib/profile-format';
 import type { ApiResponse, Profile, ProfileCertification, ProfileEducation, ProfileExperience, ProfileProject, ProfileState } from '@/types/api';
+import { LoadingQuote } from '@/components/ui/LoadingQuote';
 
 /** How often the page asks whether the background build is done, and when it gives up. */
 const POLL_MS = 2500;
@@ -565,6 +566,7 @@ export default function ProfileAutoPage() {
           <p className="sub mt8" style={{ fontSize: 14 }}>
             This takes up to a minute. Keep this page open.
           </p>
+          <LoadingQuote className="lq-left" />
           <CardSkeleton />
         </>
       )}

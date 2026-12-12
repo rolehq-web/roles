@@ -91,8 +91,16 @@ export const JobCard = memo(function JobCard({ job: j }: { job: Job }) {
   );
 });
 
+/** What the job seeker sees for each application status (job_applications.status). */
+const APPLY_STATUS: Record<string, string> = {
+  applied: 'Under review by the recruiter',
+  shortlisted: 'Accepted · it is a match, see Matches and Chat',
+  rejected: 'Not selected this time',
+  hired: 'Hired',
+};
+
 /** Job row in a list (jobs page, in-app jobs). `applied` shows the application status line. */
-export const JobRow = memo(function JobRow({ job: j, showApply, applied }: { job: Job; showApply?: boolean; applied?: { at: number; ago: string } }) {
+export const JobRow = memo(function JobRow({ job: j, showApply, applied }: { job: Job; showApply?: boolean; applied?: { at: number; ago: string; status?: string } }) {
   const isApplied = useJobs((s) => s.applied.some((a) => a.key === j.key));
   const apply = useJobs((s) => s.apply);
   const open = () => openModal('job', j.key);
@@ -134,7 +142,7 @@ export const JobRow = memo(function JobRow({ job: j, showApply, applied }: { job
               Applied {applied.ago}
             </span>
             <span className="muted" style={{ fontSize: 12.5 }}>
-              Status: Under review by the recruiter
+              Status: {APPLY_STATUS[applied.status || 'applied'] || APPLY_STATUS.applied}
             </span>
           </div>
         )}

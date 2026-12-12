@@ -3,6 +3,7 @@ import constant from "../../../config/constant.js";
 import Codes from "../../../config/status_codes.js";
 import middleware from "../../../middleware/middleware.js";
 import { loadResumePoint, loadFounderLimits } from "./onboardingModule.js";
+import realtime from "../../../config/realtime.js";
 
 const { ONBOARDING_STEP, JOB_LIST_CACHE_SECONDS, JOB_LIST_CACHE_MAX_ENTRIES, PROFILE_STATUS } = constant;
 
@@ -272,7 +273,7 @@ const jobModule = {
                 return middleware.sendError(res, "rest_apply_profile_required", { profile_required: true, ...(await loadResumePoint(user)) });
             }
 
-            const job = await db.query(`SELECT j.id ${LISTED_JOBS} AND j.id = $1`, [jobId]);
+            const job = await db.query(`SELECT j.id, j.employer_id ${LISTED_JOBS} AND j.id = $1`, [jobId]);
             if (!job.rows[0]) {
                 return sendNoJob(res);
             }
@@ -287,6 +288,8 @@ const jobModule = {
             if (!result.rows[0]) {
                 return middleware.sendError(res, "rest_already_applied");
             }
+            // Real time: the application shows in the recruiter's Requests → Received
+            realtime.matchingChanged(job.rows[0].employer_id, ["received"]);
             return middleware.sendSuccess(res, "rest_job_applied", { application: result.rows[0] });
         } catch (error) {
             return middleware.sendServerError(res, "jobModule.applyJob", error);

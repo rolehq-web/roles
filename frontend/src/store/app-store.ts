@@ -9,6 +9,7 @@ import type { MatchCard, MatchRequest, MyJob, Role } from '@/types/api';
 import { matchingService } from '@/services/matching.service';
 import { jobsService } from '@/services/jobs.service';
 import { chatService } from '@/services/chat.service';
+import type { MatchingList, RealtimeEvent } from '@/services/realtime';
 import { errMsg } from '@/services/api-client';
 import { cardToProfile } from '@/features/matching/lib/cards';
 import { expText, JOB_TYPE, payText } from '@/features/jobs/lib/job-utils';
@@ -44,9 +45,11 @@ export interface Msg {
   resume?: boolean;
 }
 
-/** A backend chat thread (one per match), by the match's card id. */
+/** A backend chat (one per job seeker + recruiter, whatever jobs they matched for), by its oldest match's card id. */
 export interface LiveChat {
   matchId: number;
+  /** The jobs this chat is about (titles, oldest match first). */
+  jobs: string[];
   status: 'active' | 'closed';
   unread: number;
   preview: string;
@@ -167,6 +170,12 @@ export interface AppState {
     /** Chats by card id, newest conversation first in chatOrder. */
     chats: Record<string, LiveChat>;
     chatOrder: string[];
+    /** Every matched card's id → the id of its chat (two jobs with the same recruiter share one chat). */
+    chatOf: Record<string, string>;
+    /** The real-time socket is open (services/realtime.ts): the chat screen doesn't poll. */
+    realtime: boolean;
+    /** Chats (card id) where the other side is writing: shown as "typing…" until this time (ms). */
+    typing: Record<string, number>;
   };
 }
 
@@ -348,7 +357,7 @@ function initialState(): AppState {
     jd: 0,
     editJob: null,
     srchOpen: false,
-    live: { loaded: { candidate: false, employer: false }, deck: { candidate: [], employer: [] }, canRequest: false, jobId: null, roleIds: [], swipesToday: null, chats: {}, chatOrder: [] },
+    live: { loaded: { candidate: false, employer: false }, deck: { candidate: [], employer: [] }, canRequest: false, jobId: null, roleIds: [], swipesToday: null, chats: {}, chatOrder: [], chatOf: {}, realtime: false, typing: {} },
   };
 }
 
@@ -461,6 +470,10 @@ export const useApp = create<AppState & AppActions>()(
       const rq = s.req[r][i];
       if (!rq) return;
       const live = findProfile(s, rq.id)?.live;
+      if (live?.applicationId && rq.applied) {
+        void liveAnswer(rq.id, live.applicationId, true, true);
+        return;
+      }
       if (live?.requestId) {
         void liveAnswer(rq.id, live.requestId, true);
         return;
@@ -482,6 +495,10 @@ export const useApp = create<AppState & AppActions>()(
       const rq = s.req[r][i];
       if (!rq) return;
       const p = findProfile(s, rq.id);
+      if (p?.live?.applicationId && rq.applied) {
+        void liveAnswer(rq.id, p.live.applicationId, false, true);
+        return;
+      }
       if (p?.live?.requestId) {
         void liveAnswer(rq.id, p.live.requestId, false);
         return;
@@ -534,8 +551,10 @@ export const useApp = create<AppState & AppActions>()(
         });
     },
 
-    openChat: (id) => {
+    openChat: (card) => {
       const r = role();
+      // another job with the same recruiter / job seeker: their one chat
+      const id = get().live.chatOf[card] || card;
       get().ensureThread(id);
       set((d) => {
         d.chatSel[r] = id;
@@ -994,11 +1013,11 @@ export function syncMatching(): Promise<void> {
     cards.forEach((c) => put(cardToProfile(c)));
     const received = inbox.data?.requests || [];
     const sent = outbox.data?.requests || [];
-    received.forEach((q) => put(cardToProfile(q.card, { requestId: q.id })));
+    received.forEach((q) => put(cardToProfile(q.card, q.source === 'application' ? { applicationId: q.id } : { requestId: q.id })));
     sent.forEach((q) => put(cardToProfile(q.card, { requestId: q.id })));
     (passes.data?.passes || []).forEach((p) => put(cardToProfile(p.card, { passId: p.id })));
     // matches last: their cards carry the name and contact details
-    (matches.data?.matches || []).forEach((m) => put(cardToProfile(m.card, { matchId: m.id })));
+    (matches.data?.matches || []).forEach((m) => put(cardToProfile(m.card, { matchId: m.id, matchedAt: m.matched_at })));
 
     const roleIds = myJobs.map((j) => j.id);
     useApp.getState().set((d) => {
@@ -1015,12 +1034,7 @@ export function syncMatching(): Promise<void> {
       d.live.canRequest = !!deck.data?.can_request;
       if (r === 'candidate' && deck.data?.credits) d.credits = deck.data.credits.left;
       d.live.loaded[r] = true;
-      d.req[r] = received.map((q) => ({
-        id: q.card.card_id,
-        d: requestLine(q.card),
-        exp: q.days_left,
-        job: q.card.kind === 'candidate' && q.card.job ? roleIds.indexOf(q.card.job.id) : undefined,
-      }));
+      d.req[r] = received.map((q) => receivedRow(q, roleIds));
       d.sent[r] = sent.map((q) => ({ id: q.card.card_id, ...sentLine(q) }));
       d.matched[r] = (matches.data?.matches || []).map((m) => m.card.card_id);
       d.rejected[r] = (passes.data?.passes || []).map((p) => p.card.card_id);
@@ -1032,6 +1046,58 @@ export function syncMatching(): Promise<void> {
     syncing = null;
   });
   return syncing;
+}
+
+/** One line of Requests → Received (a request, or an application to a recruiter's job). */
+function receivedRow(q: MatchRequest, roleIds: number[]) {
+  return {
+    id: q.card.card_id,
+    d: q.source === 'application' ? 'Applied for your ' + (q.card.job?.title || '') + ' rôle.' : requestLine(q.card),
+    exp: q.days_left ?? 99, // an application doesn't expire: last when sorted by expiry
+    applied: q.source === 'application' || undefined,
+    ago: Math.max(0, Math.floor((Date.now() - new Date(q.created_at).getTime()) / 864e5)),
+    job: q.card.kind === 'candidate' && q.card.job ? roleIds.indexOf(q.card.job.id) : undefined,
+  };
+}
+
+/** Real time (matching:changed): loads again only the lists that changed (never the deck), and merges their cards
+    into the ones already here. Nothing to do before the matching screens loaded once: they load everything then. */
+export async function refreshMatching(lists: MatchingList[]) {
+  const r = role();
+  if (!lists.length || !useApp.getState().live.loaded[r]) return;
+  const want = new Set(lists);
+  const [inbox, outbox, matches] = await Promise.all([
+    want.has('received') ? matchingService.requests('received') : null,
+    want.has('sent') ? matchingService.requests('sent') : null,
+    want.has('matches') ? matchingService.matches() : null,
+  ]);
+  const received = inbox?.code === 1 && inbox.data ? inbox.data.requests : null;
+  const sent = outbox?.code === 1 && outbox.data ? outbox.data.requests : null;
+  const matched = matches?.code === 1 && matches.data ? matches.data.matches : null;
+
+  const fresh: Profile[] = [];
+  received?.forEach((q) => fresh.push(cardToProfile(q.card, q.source === 'application' ? { applicationId: q.id } : { requestId: q.id })));
+  sent?.forEach((q) => fresh.push(cardToProfile(q.card, { requestId: q.id })));
+  // matches last: their cards carry the name and contact details
+  matched?.forEach((m) => fresh.push(cardToProfile(m.card, { matchId: m.id, matchedAt: m.matched_at })));
+
+  useApp.getState().set((d) => {
+    if (role() !== r) return; // switched account meanwhile
+    const list = r === 'candidate' ? d.companies : d.people;
+    fresh.forEach((p) => {
+      const at = list.findIndex((x) => x.id === p.id);
+      if (at < 0) list.push(p);
+      else list[at] = { ...list[at], ...p, live: { ...list[at].live!, ...p.live! } };
+    });
+    if (received) d.req[r] = received.map((q) => receivedRow(q, d.live.roleIds));
+    if (sent) d.sent[r] = sent.map((q) => ({ id: q.card.card_id, ...sentLine(q) }));
+    if (matched) {
+      d.matched[r] = matched.map((m) => m.card.card_id);
+      // a card that just matched leaves the deck
+      d.live.deck[r] = d.live.deck[r].filter((id) => !d.matched[r].includes(id));
+    }
+    if (d.reqSel[r] >= d.req[r].length) d.reqSel[r] = 0;
+  });
 }
 
 /** Job seekers: this week's Credits from the server, for the top bar on any page (Discover also loads them). */
@@ -1121,10 +1187,12 @@ async function liveSwipe(x: Profile, dir: 'left' | 'right') {
   toast((r === 'candidate' ? x.name : 'This job seeker') + ' was passed.', 'Nothing is sent to them. You can undo it in Matches → Rejected.');
 }
 
-/** Accept (a match) or decline a request sent to you. */
-async function liveAnswer(id: string, requestId: number, accept: boolean) {
+/** Accept (a match) or decline a request sent to you, or (recruiters) an application. */
+async function liveAnswer(id: string, requestId: number, accept: boolean, application = false) {
   const r = role();
-  const j = accept ? await matchingService.accept(requestId) : await matchingService.decline(requestId);
+  const j = application
+    ? accept ? await matchingService.acceptApplication(requestId) : await matchingService.declineApplication(requestId)
+    : accept ? await matchingService.accept(requestId) : await matchingService.decline(requestId);
   if (j.code !== 1) {
     toast(errMsg(j));
     void syncMatching();
@@ -1140,7 +1208,7 @@ async function liveAnswer(id: string, requestId: number, accept: boolean) {
     d.reqSel[r] = 0;
     d.reqOpen = null;
   });
-  toast('Request declined.', 'They are told so, gently, and thanked for their interest.');
+  toast(application ? 'Application declined.' : 'Request declined.', application ? 'They see it as not selected in their applications.' : 'They are told so, gently, and thanked for their interest.');
 }
 
 async function liveUndoPass(id: string, passId: number) {
@@ -1201,10 +1269,13 @@ export async function syncChats() {
   const chats = j.data.chats;
   useApp.getState().set((d) => {
     const next: Record<string, LiveChat> = {};
+    const chatOf: Record<string, string> = {};
     chats.forEach((c) => {
       const old = d.live.chats[c.card_id];
+      (c.jobs || []).forEach((j) => (chatOf[j.card_id] = c.card_id));
       next[c.card_id] = {
         matchId: c.match_id,
+        jobs: (c.jobs || []).map((j) => j.title || 'Job'),
         status: c.status,
         unread: c.unread,
         preview: c.last_message ? (c.last_message.mine ? 'You: ' : '') + c.last_message.preview : 'Say hello',
@@ -1219,6 +1290,10 @@ export async function syncChats() {
     });
     d.live.chats = next;
     d.live.chatOrder = chats.map((c) => c.card_id);
+    d.live.chatOf = chatOf;
+    // the open chat was picked by another of the pair's cards: move to the chat's own id
+    const open = d.chatSel[r];
+    if (chatOf[open] && chatOf[open] !== open) d.chatSel[r] = chatOf[open];
   });
 }
 
@@ -1269,7 +1344,7 @@ export async function pollChat(id: string) {
   useApp.getState().set((d) => {
     const lc = d.live.chats[id];
     if (lc) {
-      lc.seenUpTo = seen;
+      lc.seenUpTo = Math.max(lc.seenUpTo, seen); // never back: a chat:read event may have come in meanwhile
       lc.status = status;
     }
   });
@@ -1279,7 +1354,74 @@ export async function pollChat(id: string) {
   }
 }
 
-async function markChatRead(id: string) {
+/** "typing…" stays this long after the last typing event (the other side sends one every 2.5 s while writing). */
+const TYPING_SHOW_MS = 4000;
+
+/** An event from the real-time socket (services/realtime.ts). */
+export function handleRealtime(e: RealtimeEvent) {
+  if (e.type === 'matching:changed') return; // features/chat/hooks.ts: refreshMatching, a moment later
+  const s = useApp.getState();
+  // (re)connected: catch up on whatever happened while the socket was down
+  if (e.type === 'ready') {
+    void syncChats().then(() => {
+      const open = useApp.getState().chatSel[role()];
+      if (open) void pollChat(open);
+    });
+    return;
+  }
+  const id = Object.keys(s.live.chats).find((k) => s.live.chats[k].matchId === e.chat_id);
+  if (!id) {
+    // a chat this tab doesn't know yet (a new match): load the list
+    if (e.type === 'message:new') void syncChats();
+    return;
+  }
+  if (e.type === 'chat:read') {
+    s.set((d) => {
+      const c = d.live.chats[id];
+      if (c) c.seenUpTo = Math.max(c.seenUpTo, e.seen_up_to);
+    });
+    return;
+  }
+  if (e.type === 'typing') {
+    const until = Date.now() + TYPING_SHOW_MS;
+    s.set((d) => void (d.live.typing[id] = until));
+    // gone when no new "typing" came meanwhile
+    setTimeout(() => {
+      if ((useApp.getState().live.typing[id] || 0) <= Date.now()) useApp.getState().set((d) => void delete d.live.typing[id]);
+    }, TYPING_SHOW_MS + 50);
+    return;
+  }
+
+  const c = s.live.chats[id];
+  const msg = toMsg(e.message, c.matchId);
+  if (c.loaded) {
+    addMessages(id, c.matchId, [msg]);
+  } else {
+    s.set((d) => {
+      const lc = d.live.chats[id];
+      if (!lc) return;
+      lc.preview = (msg.mine ? 'You: ' : '') + previewOf(msg);
+      lc.updatedAt = msg.at || lc.updatedAt;
+      d.live.chatOrder = [id, ...d.live.chatOrder.filter((x) => x !== id)];
+    });
+  }
+  if (msg.mine) return;
+  // their message arrived: they stopped typing, and they have read everything before it (the server moves their read
+  // pointer to their own message), so your earlier messages get ✓✓
+  s.set((d) => {
+    delete d.live.typing[id];
+    const lc = d.live.chats[id];
+    if (lc && msg.id) lc.seenUpTo = Math.max(lc.seenUpTo, msg.id);
+  });
+  // their message in the chat that is open on screen: read at once; anywhere else: one more unread
+  const onScreen = c.loaded && s.chatSel[role()] === id && document.visibilityState === 'visible'
+    && window.location.pathname.startsWith(ROUTES.chat);
+  if (onScreen) void markChatRead(id);
+  else s.set((d) => void (d.live.chats[id].unread += 1));
+}
+
+/** Marks the thread read up to its newest loaded message. */
+export async function markChatRead(id: string) {
   const c = useApp.getState().live.chats[id];
   if (!c || !c.lastId) return;
   if (c.unread) useApp.getState().set((d) => void (d.live.chats[id].unread = 0));
@@ -1300,13 +1442,12 @@ async function liveSendResume(id: string, matchId: number) {
 }
 
 /** Sends a file into the open backend chat. */
-export async function sendChatFile(file: File) {
+export async function sendChatFile(file: File, onProgress?: (percent: number) => void) {
   const s = useApp.getState();
   const id = s.chatSel[role()];
   const c = s.live.chats[id];
   if (!c) return false;
-  toast('Sending ' + file.name + '…');
-  const j = await chatService.sendFile(c.matchId, file);
+  const j = await chatService.sendFile(c.matchId, file, onProgress);
   if (j.code !== 1 || !j.data) {
     toast(errMsg(j));
     return true;

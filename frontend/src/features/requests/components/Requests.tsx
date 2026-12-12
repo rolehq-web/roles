@@ -69,6 +69,12 @@ function SortMenu() {
   );
 }
 
+/** "Received 2 days ago · Expires in 13 days" (a request lasts 15 days; clocks may be a little apart, so never below 0). */
+const receivedLine = (exp: number) => {
+  const ago = Math.max(0, 15 - exp);
+  return (ago ? 'Received ' + ago + ' day' + (ago === 1 ? '' : 's') + ' ago' : 'Received today') + ' · Expires in ' + exp + ' day' + (exp === 1 ? '' : 's');
+};
+
 const scrollTop = () => document.getElementById('main')?.scrollTo({ top: 0 });
 
 export function Requests() {
@@ -131,7 +137,7 @@ export function Requests() {
                   <p className="sub mt8">Swipe right on Discover to send one.</p>
                 </>
               ) : (
-                <Loader label="Loading the requests you sent…" />
+                <Loader quote label="Loading the requests you sent…" />
               )}
             </div>
           )}
@@ -172,7 +178,7 @@ export function Requests() {
               <p className="sub mt8">New requests land here.</p>
             </>
           ) : (
-            <Loader label="Loading your requests…" />
+            <Loader quote label="Loading your requests…" />
           )}
         </div>
       </div>
@@ -287,12 +293,14 @@ export function Requests() {
                 <div className="mt8">
                   <span className="stl recv">
                     <i />
-                    Request received
+                    {r.applied ? 'Applied' : 'Request received'}
                   </span>
                 </div>
                 <p className="rl mt8">{r.d}</p>
                 <div className="mt8 muted" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
-                  Received {15 - r.exp} day{15 - r.exp === 1 ? '' : 's'} ago · Expires in {r.exp} day{r.exp === 1 ? '' : 's'}
+                  {r.applied
+                    ? 'Applied ' + (r.ago ? r.ago + ' day' + (r.ago === 1 ? '' : 's') + ' ago' : 'today') + ' · Accept to match and chat, or decline'
+                    : receivedLine(r.exp)}
                   {availText(s, role, r) ? ' · ' + availText(s, role, r) : ''}
                 </div>
               </button>

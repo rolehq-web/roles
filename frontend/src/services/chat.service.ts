@@ -1,4 +1,4 @@
-import { api } from './api-client';
+import { api, upload } from './api-client';
 import { useSession } from '@/store/session-store';
 import type { ChatMessage, ChatPage, ChatSummary } from '@/types/api';
 
@@ -11,11 +11,13 @@ export const chatService = {
   sendText: (matchId: number, text: string) => api<{ message: ChatMessage }>('POST', `/chats/${matchId}/messages`, { text }),
   /** Job seekers: share their default resume. */
   sendResume: (matchId: number) => api<{ message: ChatMessage }>('POST', `/chats/${matchId}/messages`, { resume: true }),
-  sendFile: (matchId: number, file: File) => {
+  sendFile: (matchId: number, file: File, onProgress?: (percent: number) => void) => {
     const fd = new FormData();
     fd.append('file', file);
-    return api<{ message: ChatMessage }>('POST', `/chats/${matchId}/files`, fd);
+    return upload<{ message: ChatMessage }>(`/chats/${matchId}/files`, fd, onProgress);
   },
+  /** A short ticket to open the real-time socket (services/realtime.ts). */
+  realtimeTicket: () => api<{ ticket: string; url: string; expires_in_seconds: number }>('POST', '/chats/realtime-ticket'),
   markRead: (matchId: number, messageId: number) => api<{ read_id: number }>('POST', `/chats/${matchId}/read`, { message_id: messageId }),
   /** A file or shared resume: a link (Cloudinary) or the file itself. */
   async file(matchId: number, messageId: number): Promise<{ url: string } | { blob: Blob } | { error: string }> {

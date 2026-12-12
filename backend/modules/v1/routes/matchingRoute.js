@@ -29,6 +29,9 @@ matchingRoutes.get("/credits", candidates, matchingController.getCredits);
 matchingRoutes.get("/requests", anyRole, middleware.validateJoi(requestsSchema), matchingController.listRequests);
 matchingRoutes.post("/requests/:id/accept", anyRole, middleware.writeRateLimiter, matchingController.acceptRequest);
 matchingRoutes.post("/requests/:id/decline", anyRole, middleware.writeRateLimiter, matchingController.declineRequest);
+// Recruiters answer an application (in the received box with source "application"): accept → a match
+matchingRoutes.post("/applications/:id/accept", recruiters, middleware.writeRateLimiter, matchingController.acceptApplication);
+matchingRoutes.post("/applications/:id/decline", recruiters, middleware.writeRateLimiter, matchingController.declineApplication);
 
 // ---------- Matches ----------
 // Names, contact details and (for recruiters) the job seeker's default resume open up here

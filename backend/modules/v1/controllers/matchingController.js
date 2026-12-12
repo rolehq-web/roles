@@ -22,6 +22,14 @@ const matchingController = {
         return matchingModule.declineRequest(request, res);
     },
 
+    async acceptApplication(request, res) {
+        return matchingModule.acceptApplication(request, res);
+    },
+
+    async declineApplication(request, res) {
+        return matchingModule.declineApplication(request, res);
+    },
+
     async listMatches(request, res) {
         return matchingModule.listMatches(request, res);
     },

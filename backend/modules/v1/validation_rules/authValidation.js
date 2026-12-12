@@ -17,16 +17,28 @@ const sendEmailOtpSchema = Joi.object({
   email: email.required(),
 });
 
-// "Create account": everything on the sign-up screen, with the SMS code and the email code
+// "Verify" next to a sign-up code: the email code (with email) or the SMS code (with country_code + mobile_number).
+// One of the two per call
+const verifyOtpSchema = Joi.object({
+  email: email,
+  country_code: countryCode,
+  mobile_number: phoneNumber,
+  otp: otp.required(),
+}).xor("email", "mobile_number");
+
+// The token /auth/verify-otp answers with ("<code id>.<expiry>.<signature>")
+const verifiedToken = Joi.string().trim().max(128);
+
+// "Create account": everything on the sign-up screen, with the two tokens from /auth/verify-otp
 const signupSchema = Joi.object({
   role: role.required(),
   full_name: fullName.required(),
   email: email.required(), // job seeker: personal email; recruiter: company email (or a regular one for founders)
-  email_otp: otp.required(), // the code emailed by /auth/send-email-otp
+  email_token: verifiedToken.required(), // /auth/verify-otp with this email
   password: newPassword.required(),
   country_code: countryCode,
   mobile_number: phoneNumber.required(),
-  otp: otp.required(), // the SMS code from /auth/send-otp
+  mobile_token: verifiedToken.required(), // /auth/verify-otp with this number
   is_adult: mustAccept, // "I am 18 or older."
   accept_terms: mustAccept, // "I agree to the Terms and the Privacy Policy."
   // "rôle. may contact my former employers or managers…": job seekers only
@@ -60,6 +72,7 @@ const resetPasswordSchema = Joi.object({
 export default {
   sendOtpSchema,
   sendEmailOtpSchema,
+  verifyOtpSchema,
   signupSchema,
   loginSchema,
   forgotPasswordSchema,

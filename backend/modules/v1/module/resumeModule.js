@@ -223,9 +223,11 @@ export const resumeSummary = async (userId) => {
 };
 
 // A matched recruiter opens the job seeker's default resume: { url, file_name } (a Cloudinary link that works for a
-// few minutes), or the file itself while it is still on this server. The caller has checked they matched
+// few minutes). A resume still on this server (copied from verification) is moved to Cloudinary first; only when
+// that fails (or Cloudinary isn't set up) is the file itself sent. The caller has checked they matched
 export const sendDefaultResume = async (res, candidateId) => {
     await importVerificationResumes(candidateId);
+    await moveLocalResumesToCloudinary(candidateId);
     const result = await db.query(
         `SELECT original_name, storage, stored_name, cloudinary_public_id, file_type FROM candidate_resumes
          WHERE user_id = $1 AND is_default = 1 AND is_deleted = 0`,

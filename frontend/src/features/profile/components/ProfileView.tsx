@@ -259,7 +259,7 @@ export function ProfileView({ id, top }: { id: string; top?: ReactNode }) {
               <p className="sub mt8">It may have been closed, or it is no longer in your deck, requests or matches.</p>
             </>
           ) : (
-            <Loader label="Loading this profile…" />
+            <Loader quote label="Loading this profile…" />
           )}
         </div>
       </div>

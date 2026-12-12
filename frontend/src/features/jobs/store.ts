@@ -17,6 +17,8 @@ import type { JobFacets } from '@/types/api';
 interface Applied {
   key: string;
   at: number;
+  /** applied (under review) · shortlisted (the recruiter accepted: a match) · rejected · hired */
+  status?: string;
 }
 
 interface JobsState {
@@ -31,6 +33,8 @@ interface JobsState {
   isApplied: (key: string) => boolean;
   /** Loads the logged-in job seeker's saved and applied jobs from the server. */
   loadPersonal: () => Promise<void>;
+  /** Only the applied jobs and their status (real time: a recruiter answered). */
+  loadApplied: () => Promise<void>;
   apply: (key: string) => Promise<void>;
   takePendingApply: () => void;
   clearPersonal: () => void;
@@ -90,8 +94,17 @@ export const useJobs = create<JobsState>()((set, get) => ({
     const [s, a] = await Promise.all([jobsService.saved(), jobsService.applications()]);
     set({
       saved: s.code === 1 && s.data ? s.data.saved.map((x) => 'api-' + x.job_id) : get().saved,
-      applied: a.code === 1 && a.data ? a.data.applications.map((x) => ({ key: 'api-' + x.job_id, at: Date.parse(x.applied_at) })) : get().applied,
+      applied: a.code === 1 && a.data ? a.data.applications.map((x) => ({ key: 'api-' + x.job_id, at: Date.parse(x.applied_at), status: x.status })) : get().applied,
     });
+  },
+
+  loadApplied: async () => {
+    const { token, role } = useSession.getState();
+    if (!token || role !== 'candidate') return;
+    const a = await jobsService.applications();
+    if (a.code === 1 && a.data) {
+      set({ applied: a.data.applications.map((x) => ({ key: 'api-' + x.job_id, at: Date.parse(x.applied_at), status: x.status })) });
+    }
   },
 
   isApplied: (key) => get().applied.some((a) => a.key === key),

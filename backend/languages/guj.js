@@ -137,6 +137,8 @@ const gu = {
 	rest_request_not_found: "રિક્વેસ્ટ મળી નથી",
 	rest_request_expired: "આ રિક્વેસ્ટની મુદત પૂરી થઈ ગઈ",
 	rest_request_declined: "રિક્વેસ્ટ ના પાડી",
+	rest_application_not_found: "અરજી મળી નથી",
+	rest_application_declined: "અરજી ના પાડી",
 	rest_swipe_passed: "છોડી દીધું",
 	rest_pass_undone: "તમારા ડેકમાં પાછું આવ્યું",
 	rest_match_not_found: "મળ્યું નથી",
@@ -171,6 +173,10 @@ const gu = {
 
 	// Sign-up email code, password reset, account (change email / phone, delete)
 	rest_signup_email_code_sent: "કોડ તમારા ઈમેલ પર મોકલવામાં આવ્યો",
+	rest_email_code_verified: "ઈમેલ ચકાસાઈ ગયો",
+	rest_mobile_code_verified: "મોબાઈલ નંબર ચકાસાઈ ગયો",
+	rest_email_not_verified: "પહેલાં કોડથી તમારો ઈમેલ ચકાસો",
+	rest_mobile_not_verified: "પહેલાં SMS કોડથી તમારો મોબાઈલ નંબર ચકાસો",
 	rest_reset_code_sent: "જો આ ઈમેલથી કોઈ ખાતું હોય, તો અમે તેના પર કોડ મોકલ્યો છે",
 	rest_password_reset: "તમારો પાસવર્ડ રીસેટ થઈ ગયો છે. કૃપા કરીને નવા પાસવર્ડથી લૉગ ઇન કરો",
 	rest_email_same: "આ પહેલેથી જ તમારો ઈમેલ છે",

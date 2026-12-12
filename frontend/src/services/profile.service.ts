@@ -1,4 +1,4 @@
-import { api } from './api-client';
+import { api, upload } from './api-client';
 import { useSession } from '@/store/session-store';
 import { toast } from '@/store/ui-store';
 import type { NextStep, Profile, ProfileCardFields, ProfileState } from '@/types/api';
@@ -19,11 +19,11 @@ export interface ProfileFile {
 
 export const profileService = {
   /** A file for the card: proof for an entry, or a case study / project (PDF, JPG, PNG, Word, 10 MB). */
-  uploadFile: (purpose: 'proof' | 'project', file: File) => {
+  uploadFile: (purpose: 'proof' | 'project', file: File, onProgress?: (percent: number) => void) => {
     const fd = new FormData();
     fd.append('file', file);
     fd.append('purpose', purpose);
-    return api<{ file: ProfileFile }>('POST', '/profile/files', fd);
+    return upload<{ file: ProfileFile }>('/profile/files', fd, onProgress);
   },
   /** Opens a card file in a new tab (a Cloudinary link, or the file from our server). */
   async openFile(id: number) {

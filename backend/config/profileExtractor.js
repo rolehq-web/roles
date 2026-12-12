@@ -5,8 +5,6 @@
 // The text is then read section by section (Experience, Education, Skills…). Only lines the resume really has are
 // copied: nothing is guessed or added. A line the rules don't understand is left out, and the job seeker can add it
 // by hand. The extracted text is never saved or logged.
-import fs from "fs";
-import path from "path";
 import { createRequire } from "module";
 import { extractText, getDocumentProxy } from "unpdf";
 import mammoth from "mammoth";
@@ -15,17 +13,14 @@ import { createWorker } from "tesseract.js";
 import common from "./common.js";
 import constant from "./constant.js";
 
-const { PROFILE_LIMITS, PROFILE_WORK_TYPES, DOCUMENT_DIR } = constant;
+const { PROFILE_LIMITS, PROFILE_WORK_TYPES } = constant;
 const require = createRequire(import.meta.url);
 const ENG_DATA = require("@tesseract.js-data/eng");
 
 // ---------- 1. Text from a file ----------
 
 // A saved document's original bytes (files are stored encrypted)
-const readDocument = async (storedName) => {
-    const encrypted = await fs.promises.readFile(path.join(DOCUMENT_DIR, storedName));
-    return common.decryptFile(encrypted);
-};
+const readDocument = (storedName) => common.readEncryptedFile(storedName); // here or on Cloudinary
 
 // One OCR worker per build (made only when an image is read). ocr.close() when the build is done
 const ocrSession = () => {
@@ -133,6 +128,41 @@ const PLACE_RE = new RegExp(`^(${PLACES.map((p) => p.replace(/ /g, "\\s+")).join
 // A whole part that is only a place: a city, a state / union territory or "India" (optionally with a PIN code)
 const isPlace = (text) => PLACE_RE.test(text.trim()) || cityIn(text) === text.trim();
 
+// "Sarjaa Chennai, India" → { company: "Sarjaa", location: "Chennai, India" }: a company line that ends with a city or a
+// state (and maybe ", India"). null when the line doesn't end with a place, or is only a place
+const PLACE_ALT = [...CITIES, ...PLACES].map((p) => p.replace(/ /g, "\\s+")).join("|");
+const PLACE_TAIL_RE = new RegExp(`[,\\s]+((?:${PLACE_ALT})(?:\\s*,\\s*(?:${PLACE_ALT}))*)\\s*$`, "i");
+const splitPlace = (text) => {
+    const match = String(text || "").match(PLACE_TAIL_RE);
+    if (!match || match.index === 0) {
+        return null;
+    }
+    const company = text.slice(0, match.index).replace(/[,\s]+$/, "").trim();
+    return company ? { company, location: match[1].replace(/\s+/g, " ").trim() } : null;
+};
+
+// "Founder (Part Time)" → { title: "Founder", employment_type: "part_time" } (the closing bracket may be missing)
+const WORK_TYPE_WORDS = { "part time": "part_time", "part-time": "part_time", "full time": "full_time", "full-time": "full_time",
+    internship: "internship", intern: "internship", freelance: "freelance", freelancer: "freelance", contract: "freelance" };
+const splitWorkType = (title) => {
+    const match = String(title || "").match(/^(.+?)\s*\(\s*([a-z -]+?)\s*\)?\s*$/i);
+    const type = match ? WORK_TYPE_WORDS[match[2].toLowerCase()] : null;
+    return type ? { title: match[1].trim(), employment_type: type } : { title, employment_type: null };
+};
+
+// Header words that are never a headline: "Anywhere" (from "Location: Anywhere"), "Indian" (from "Nationality:
+// Indian"), personal details and the document's own title
+const NOT_HEADLINE = ["anywhere", "remote", "indian", "nationality", "single", "married", "unmarried", "male", "female",
+    "resume", "cv", "curriculum vitae", "bio data", "biodata", "profile", "contact", "address"];
+
+// Can this text be shown as a job seeker's headline? Not a place, not a city inside it, no digits or contact
+// details, not a header word. Also used for cards saved before these rules (matchingModule.cardHeadline)
+export const isUsableHeadline = (text) => {
+    const t = String(text || "").trim();
+    return t.length >= 2 && t.length <= 60 && !/\d/.test(t) && !CONTACT_RE.test(t) && !isPlace(t) && !cityIn(t)
+        && !NOT_HEADLINE.includes(t.toLowerCase());
+};
+
 // ----- Dates -----
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
@@ -189,7 +219,7 @@ const header = (lines, accountName) => {
             if (isSentence(line) || line.toLowerCase() === name.line.toLowerCase()) {
                 continue;
             }
-            const part = partsOf(line).find((p) => !CONTACT_RE.test(p) && !/\d/.test(p) && !cityIn(p) && !isPlace(p) && p.length >= 2 && p.length <= 60);
+            const part = partsOf(line).find(isUsableHeadline);
             if (part) {
                 headline = part;
                 break;
@@ -219,6 +249,7 @@ const experienceOf = (lines) => {
 
         let title = null;
         let company = null;
+        let location = null;
         const at = rest.match(/^(.+?)\s+(?:at|@)\s+(.+)$/i);
         if (at) {
             title = at[1];
@@ -229,15 +260,31 @@ const experienceOf = (lines) => {
             if (parts.length >= 2) {
                 [title, company] = parts;
             } else if (parts.length === 1) {
-                title = before.length ? before[before.length - 1] : parts[0];
-                company = before.length ? parts[0] : null;
+                // "Sarjaa Chennai, India" above "Associate Marketing Manager  Apr 2026 – Present": the line above
+                // is the company and its place, the date line holds the role
+                const placed = before.length ? splitPlace(before[before.length - 1]) : null;
+                if (placed) {
+                    title = parts[0];
+                    ({ company, location } = placed);
+                } else {
+                    title = before.length ? before[before.length - 1] : parts[0];
+                    company = before.length ? parts[0] : null;
+                }
             } else if (before.length) {
-                title = before[0];
-                company = before[1] ?? null;
+                // the same two lines without anything on the date line: company + place first, then the role
+                const placed = before.length === 2 ? splitPlace(before[0]) : null;
+                if (placed) {
+                    title = before[1];
+                    ({ company, location } = placed);
+                } else {
+                    title = before[0];
+                    company = before[1] ?? null;
+                }
             }
         }
         if (title || company) {
-            entries.push({ title, company, start, end, is_current: isCurrent });
+            const typed = splitWorkType(title);
+            entries.push({ title: typed.title, company, location, employment_type: typed.employment_type, start, end, is_current: isCurrent });
         }
         pending = [];
     }
@@ -577,4 +624,4 @@ export const buildFromDocuments = async (docs, accountName) => {
     return { errorKey: readAny ? "rest_profile_no_resume_found" : "rest_profile_no_readable_documents" };
 };
 
-export default { parseResume, cleanProfile, buildFromDocuments };
+export default { parseResume, cleanProfile, buildFromDocuments, isUsableHeadline };

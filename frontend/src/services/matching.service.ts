@@ -17,6 +17,9 @@ export const matchingService = {
   requests: (box: 'received' | 'sent') => api<{ requests: MatchRequest[] }>('GET', '/matching/requests?box=' + box),
   accept: (id: number) => api<{ match: Match }>('POST', `/matching/requests/${id}/accept`),
   decline: (id: number) => api<{ declined: boolean }>('POST', `/matching/requests/${id}/decline`),
+  /** Recruiters: answer an application (a job seeker pressed Apply). Accept → a match. */
+  acceptApplication: (id: number) => api<{ match: Match }>('POST', `/matching/applications/${id}/accept`),
+  declineApplication: (id: number) => api<{ declined: boolean }>('POST', `/matching/applications/${id}/decline`),
   matches: () => api<{ matches: Match[] }>('GET', '/matching/matches'),
   passes: () => api<{ passes: Array<{ id: number; card: MatchCard }> }>('GET', '/matching/passes'),
   undoPass: (id: number) => api('DELETE', `/matching/passes/${id}`),

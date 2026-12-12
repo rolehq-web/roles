@@ -77,10 +77,11 @@ const readFile = async (publicId) => {
     return Buffer.from(await response.arrayBuffer());
 };
 
-// Uploads a file from this server into a folder (private, authenticated). Returns { public_id, version }
+// Uploads a file from this server into a folder (private, authenticated). Returns { public_id, version }.
+// fileType null = no extension (encrypted documents: Cloudinary refuses .bin)
 const uploadPrivateBytes = (folder, bytes, fileType) => new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
-        { ...OPTIONS, folder, public_id: `${crypto.randomUUID()}.${fileType}` },
+        { ...OPTIONS, folder, public_id: fileType ? `${crypto.randomUUID()}.${fileType}` : crypto.randomUUID() },
         (error, result) => (error ? reject(error) : resolve({ public_id: result.public_id, version: result.version })),
     );
     stream.end(bytes);
@@ -107,6 +108,8 @@ const removeUserFiles = async (userId) => {
         await cloudinary.api.delete_resources_by_prefix(`${resumeFolder(userId)}/`, OPTIONS);
         // files on the card (proof, case studies): profiles/<user id>
         await cloudinary.api.delete_resources_by_prefix(`${constant.PROFILE_FILES.CLOUDINARY_FOLDER}/${userId}/`, OPTIONS);
+        // verification documents: verification/<user id>
+        await cloudinary.api.delete_resources_by_prefix(`${CLOUDINARY.VERIFICATION_FOLDER}/${userId}/`, OPTIONS);
     } catch (error) {
         console.error("cloudinary: files of a deleted account not removed:", error.message || error);
     }

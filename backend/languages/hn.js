@@ -137,6 +137,8 @@ const hi = {
 	rest_request_not_found: "रिक्वेस्ट नहीं मिली",
 	rest_request_expired: "इस रिक्वेस्ट की समय सीमा खत्म हो गई",
 	rest_request_declined: "रिक्वेस्ट मना कर दी गई",
+	rest_application_not_found: "आवेदन नहीं मिला",
+	rest_application_declined: "आवेदन मना कर दिया गया",
 	rest_swipe_passed: "छोड़ दिया",
 	rest_pass_undone: "आपके डेक में वापस आ गया",
 	rest_match_not_found: "नहीं मिला",
@@ -171,6 +173,10 @@ const hi = {
 
 	// Sign-up email code, password reset, account (change email / phone, delete)
 	rest_signup_email_code_sent: "कोड आपके ईमेल पर भेजा गया",
+	rest_email_code_verified: "ईमेल सत्यापित हो गया",
+	rest_mobile_code_verified: "मोबाइल नंबर सत्यापित हो गया",
+	rest_email_not_verified: "पहले कोड से अपना ईमेल सत्यापित करें",
+	rest_mobile_not_verified: "पहले SMS कोड से अपना मोबाइल नंबर सत्यापित करें",
 	rest_reset_code_sent: "यदि इस ईमेल से कोई खाता है, तो हमने उस पर एक कोड भेजा है",
 	rest_password_reset: "आपका पासवर्ड रीसेट हो गया है। कृपया नए पासवर्ड से लॉग इन करें",
 	rest_email_same: "यह पहले से ही आपका ईमेल है",

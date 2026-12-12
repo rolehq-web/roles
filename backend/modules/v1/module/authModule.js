@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import db from "../../../config/db.js";
 import common from "../../../config/common.js";
@@ -7,7 +8,35 @@ import otp from "../../../config/otp.js";
 import mail from "../../../config/mail.js";
 import { loadResumePoint } from "./onboardingModule.js";
 
-const { OTP_PURPOSE, OTP_EXPIRY_MINUTES, CONSENT_TYPES, DB_ERROR } = constant;
+const { OTP_PURPOSE, OTP_EXPIRY_MINUTES, SIGNUP_VERIFIED_MINUTES, CONSENT_TYPES, DB_ERROR } = constant;
+
+// ---------- Sign-up "verified" tokens ----------
+// /auth/verify-otp checks one sign-up code and answers a token "<code id>.<expiry in seconds>.<signature>".
+// The signature (OTP_SECRET) covers the code id, the expiry, the purpose and the hash of the email / number,
+// so a token works only for the email or number it was made for. Nothing is stored for it: /auth/signup checks
+// the signature and uses the code up (otp_codes.used_at) in its transaction, so one code makes one account
+const verifiedSignature = (otpId, expires, purpose, target_hash) => crypto
+    .createHmac("sha256", process.env.OTP_SECRET)
+    .update(`signup_verified:${otpId}:${expires}:${purpose}:${target_hash}`)
+    .digest("base64url");
+
+const verifiedToken = (otpId, purpose, target_hash) => {
+    const expires = Math.floor(Date.now() / 1000) + SIGNUP_VERIFIED_MINUTES * 60;
+    return `${otpId}.${expires}.${verifiedSignature(otpId, expires, purpose, target_hash)}`;
+};
+
+// The code id the token was made for, or null when it is wrong, expired or for another email / number
+const readVerifiedToken = (token, purpose, target_hash) => {
+    const [idText, expiresText, signature = ""] = String(token || "").split(".");
+    const otpId = Number(idText);
+    const expires = Number(expiresText);
+    if (!Number.isSafeInteger(otpId) || otpId <= 0 || !Number.isSafeInteger(expires) || expires < Date.now() / 1000) {
+        return null;
+    }
+    const given = Buffer.from(signature);
+    const expected = Buffer.from(verifiedSignature(otpId, expires, purpose, target_hash));
+    return given.length === expected.length && crypto.timingSafeEqual(given, expected) ? otpId : null;
+};
 
 // Compared against when the email has no account, so a wrong email takes as long as a wrong password
 // and the response time doesn't tell an attacker which emails are registered
@@ -144,8 +173,42 @@ const authModule = {
         }
     },
 
-    // Creates the account after the SMS code and the email code are checked. The codes are used up, and the user,
-    // their consents and their login on this device are saved, in one transaction: all of it is saved, or none of it
+    // "Verify" next to a sign-up code. With email: the email code; with mobile_number: the SMS code. A right code
+    // answers { verified_token, type, expires_in_seconds }: /auth/signup needs the email's and the number's token.
+    // The code is not used up here (sign-up does that), and every check counts as one of its OTP_MAX_ATTEMPTS
+    async verifyOtp(request, res) {
+        try {
+            const { email, country_code, mobile_number } = request;
+            const isEmail = !!email;
+            const purpose = isEmail ? OTP_PURPOSE.SIGNUP_EMAIL : OTP_PURPOSE.SIGNUP;
+            const target_hash = isEmail ? common.hashTarget(email) : common.hashPhone(country_code, mobile_number);
+
+            // Taken since the code was sent: say so now, not after the whole form is filled in
+            if (isEmail && !(await common.checkunique("users", { email }))) {
+                return middleware.sendError(res, "rest_email_already_exists");
+            }
+            if (!isEmail && !(await common.checkunique("users", { country_code, mobile_number }))) {
+                return middleware.sendError(res, "rest_user_mobile_already_exists");
+            }
+
+            const checked = await otp.check({ target_hash, purpose, code: request.otp });
+            if (checked.errorKey) {
+                return middleware.sendError(res, checked.errorKey, { field: isEmail ? "email" : "mobile" });
+            }
+
+            return middleware.sendSuccess(res, isEmail ? "rest_email_code_verified" : "rest_mobile_code_verified", {
+                type: isEmail ? "email" : "mobile",
+                verified_token: verifiedToken(checked.otpId, purpose, target_hash),
+                expires_in_seconds: SIGNUP_VERIFIED_MINUTES * 60,
+            });
+        } catch (error) {
+            return middleware.sendServerError(res, "authModule.verifyOtp", error);
+        }
+    },
+
+    // Creates the account once the email and the mobile number were both verified (/auth/verify-otp tokens). Their
+    // codes are used up, and the user, their consents and their login on this device are saved, in one
+    // transaction: all of it is saved, or none of it
     async signUp(request, res) {
         try {
             const { role, full_name, email, password, country_code, mobile_number, ip, user_agent } = request;
@@ -163,21 +226,14 @@ const authModule = {
                 return middleware.sendError(res, "rest_user_mobile_already_exists");
             }
 
-            const phoneCheck = await otp.check({
-                target_hash: common.hashPhone(country_code, mobile_number),
-                purpose: OTP_PURPOSE.SIGNUP,
-                code: request.otp,
-            });
-            if (phoneCheck.errorKey) {
-                return middleware.sendError(res, phoneCheck.errorKey, { field: "otp" });
+            // Both must be verified: the tokens prove /auth/verify-otp accepted a code for this email and this number
+            const emailOtpId = readVerifiedToken(request.email_token, OTP_PURPOSE.SIGNUP_EMAIL, common.hashTarget(email));
+            if (!emailOtpId) {
+                return middleware.sendError(res, "rest_email_not_verified", { field: "email" });
             }
-            const emailCheck = await otp.check({
-                target_hash: common.hashTarget(email),
-                purpose: OTP_PURPOSE.SIGNUP_EMAIL,
-                code: request.email_otp,
-            });
-            if (emailCheck.errorKey) {
-                return middleware.sendError(res, emailCheck.errorKey, { field: "email_otp" });
+            const mobileOtpId = readVerifiedToken(request.mobile_token, OTP_PURPOSE.SIGNUP, common.hashPhone(country_code, mobile_number));
+            if (!mobileOtpId) {
+                return middleware.sendError(res, "rest_mobile_not_verified", { field: "mobile" });
             }
 
             // Hashed before the transaction starts, so the slow bcrypt step doesn't hold a database connection
@@ -195,10 +251,14 @@ const authModule = {
             try {
                 await client.query("BEGIN");
 
-                // Two requests with the same codes can't both create an account
-                if (!(await otp.markUsed(phoneCheck.otpId, client)) || !(await otp.markUsed(emailCheck.otpId, client))) {
+                // Two requests with the same tokens can't both create an account
+                if (!(await otp.markUsed(emailOtpId, client))) {
                     await client.query("ROLLBACK");
-                    return middleware.sendError(res, "rest_invalid_otp");
+                    return middleware.sendError(res, "rest_email_not_verified", { field: "email" });
+                }
+                if (!(await otp.markUsed(mobileOtpId, client))) {
+                    await client.query("ROLLBACK");
+                    return middleware.sendError(res, "rest_mobile_not_verified", { field: "mobile" });
                 }
 
                 // The mobile number and the email are saved only now, after the codes proved they belong to this user

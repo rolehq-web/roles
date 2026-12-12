@@ -9,6 +9,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ROUTES } from '@/constants/routes';
 import { Icon } from '@/components/ui/Icon';
 import { Field, TextAreaField } from '@/components/ui/Field';
+import { UploadProgress } from '@/components/ui/UploadProgress';
 import { toast } from '@/store/ui-store';
 import { useSession } from '@/store/session-store';
 import { profileService } from '@/services/profile.service';
@@ -53,13 +54,14 @@ function EntryRow({ title, line, entry, checking, onProof, onEdit, editing, chil
   title: string; line: string; entry: { verified?: boolean; from_documents?: boolean; proof_file_id?: number | null };
   checking: boolean; onProof: (id: number) => void; onEdit: () => void; editing: boolean; children: ReactNode;
 }) {
-  const [busy, setBusy] = useState(false);
+  const [pct, setPct] = useState<number | null>(null); // the proof upload, while it runs
+  const busy = pct != null;
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   const addProof = () =>
     pickFile(async (f) => {
-      setBusy(true);
-      const j = await profileService.uploadFile('proof', f);
-      setBusy(false);
+      setPct(0);
+      const j = await profileService.uploadFile('proof', f, setPct);
+      setPct(null);
       if (j.code !== 1 || !j.data) return toast(errMsg(j));
       onProof(j.data.file.id);
       toast('Proof added.', 'Press Save to keep it. Our team checks it, then the entry shows Verified.');
@@ -83,7 +85,7 @@ function EntryRow({ title, line, entry, checking, onProof, onEdit, editing, chil
   else
     badge = (
       <button className="mini" disabled={busy} onClick={(e) => (stop(e), addProof())}>
-        {busy ? 'Uploading…' : 'Add proof'}
+        {busy ? (pct! >= 100 ? 'Saving…' : `Uploading ${Math.round(pct!)}%`) : 'Add proof'}
       </button>
     );
   return (
@@ -139,6 +141,7 @@ export function SeekerProfileEditor({ onboarding }: { onboarding?: boolean } = {
   const [open, setOpen] = useState<string | null>(null);
   const [newSkill, setNewSkill] = useState('');
   const [saving, setSaving] = useState(false);
+  const [projUp, setProjUp] = useState<{ name: string; pct: number } | null>(null); // a case study going up
 
   useEffect(() => {
     void profileService.me().then((j) => {
@@ -190,8 +193,9 @@ export function SeekerProfileEditor({ onboarding }: { onboarding?: boolean } = {
   const needsProof = [...p.experience, ...p.education, ...p.certifications].filter((e) => !e.verified && !e.proof_file_id && !(e.from_documents && checking)).length;
   const uploadProject = (i: number | null) =>
     pickFile(async (f) => {
-      toast('Uploading ' + f.name + '…');
-      const j = await profileService.uploadFile('project', f);
+      setProjUp({ name: f.name, pct: 0 });
+      const j = await profileService.uploadFile('project', f, (pct) => setProjUp({ name: f.name, pct }));
+      setProjUp(null);
       if (j.code !== 1 || !j.data) return toast(errMsg(j));
       const fileId = j.data.file.id;
       const title = f.name.replace(/\.[^.]+$/, '').slice(0, 128);
@@ -339,7 +343,7 @@ export function SeekerProfileEditor({ onboarding }: { onboarding?: boolean } = {
                       <Field label="Title" value={x.title || ''} onChange={(ev) => setProject(i, { title: ev.target.value })} maxLength={128} />
                       <Field label="What it was" value={x.description || ''} onChange={(ev) => setProject(i, { description: ev.target.value })} maxLength={256} />
                       <Field label="Link" value={x.link || ''} onChange={(ev) => setProject(i, { link: ev.target.value })} placeholder="https://" maxLength={512} />
-                      <button className="btn line sm" style={{ color: 'var(--text)', borderColor: 'var(--line)', alignSelf: 'flex-start' }} onClick={() => uploadProject(i)}>
+                      <button className="btn line sm" style={{ color: 'var(--text)', borderColor: 'var(--line)', alignSelf: 'flex-start' }} disabled={!!projUp} onClick={() => uploadProject(i)}>
                         <Icon name="file" size={14} />
                         {x.file_id ? 'Replace the file' : 'Upload a file'}
                       </button>
@@ -381,8 +385,14 @@ export function SeekerProfileEditor({ onboarding }: { onboarding?: boolean } = {
           <div className="uptile mt12">
             <div className="t">Upload a project, case study or research paper</div>
             <div className="s">PDF, up to {MAX_FILE_MB} MB, or paste a link.</div>
+            {projUp && (
+              <div className="mt12" style={{ textAlign: 'left' }} aria-live="polite">
+                <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{projUp.name}</div>
+                <UploadProgress percent={projUp.pct} />
+              </div>
+            )}
             <div className="row mt12" style={{ gap: 10, justifyContent: 'center' }}>
-              <button className="btn clay sm" onClick={() => uploadProject(null)}>
+              <button className="btn clay sm" disabled={!!projUp} onClick={() => uploadProject(null)}>
                 <Icon name="file" size={15} />
                 Upload a file
               </button>
