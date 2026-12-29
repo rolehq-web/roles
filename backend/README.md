@@ -118,7 +118,7 @@ All paths start with `/api/v1`.
 | --- | --- | --- |
 | `GET /onboarding/status` | both | Where the user is and which steps are left |
 | `POST /onboarding/documents/:step` | both | Uploads files, saved encrypted |
-| `POST /onboarding/identity/start` | both | Starts Aadhaar through DigiLocker (Surepass, `SUREPASS_*` in `.env`; a stub in development without a token): answers the link to open and a `session` |
+| `POST /onboarding/identity/start` | both | Starts Aadhaar through DigiLocker (Surepass, `SUREPASS_*` in `.env`; without a token it answers `rest_identity_unavailable`): answers the link to open and a `session` |
 | `POST /onboarding/identity/complete` | both | `session`, once the user is back from DigiLocker: verifies the step. No face match |
 | `POST /onboarding/submit` | both | All steps done → verification complete |
 | `POST /onboarding/candidate-type` | job seekers | Picks full_time / freelancer / intern |

@@ -197,7 +197,7 @@ Sets the new password, lifts the login lock and logs the user out on every devic
 | POST `/onboarding/candidate-type` | candidate | `{ "candidate_type": "full_time" }` (`full_time`/`freelancer`/`intern`) | Status |
 | POST `/onboarding/company-type` | employer | `{ "company_type": "registered_company" }` (or `founder`) | Status |
 | POST `/onboarding/documents/:step` | both | multipart: `files`, + `doc_type` or `business_type` | Status |
-| POST `/onboarding/identity/start` | both, 5 a day | – | `{ "url", "session", "expires_in_seconds": 600 }`: keep `session`, send the user to `url` (DigiLocker). Already verified, or development without a token: `{ "url": null, "status": <Status> }` |
+| POST `/onboarding/identity/start` | both, 5 a day | – | `{ "url", "session", "expires_in_seconds": 600 }`: keep `session`, send the user to `url` (DigiLocker). Already verified: `{ "url": null, "status": <Status> }`; no `SUREPASS_API_TOKEN`: `rest_identity_unavailable` |
 | POST `/onboarding/identity/complete` | both | `{ "session": "..." }`, when DigiLocker sent the user back to `/onboarding/identity` | Status. Not finished → `rest_identity_not_completed`; no Aadhaar in that DigiLocker → `rest_identity_not_aadhaar`; older than an hour or of another user → `rest_identity_session_expired` |
 | POST `/onboarding/client-attestation` | candidate (freelancer), 5 a day | `{ "client_name": "...", "client_email": "..." }` | Status. The client is emailed a link to `/attest?token=…` |
 | GET `/onboarding/client-attestation/answer` | public (the client) | `?token=` | `{ "freelancer", "client_name", "status", "answered" }`; bad / expired link → `rest_attestation_link_invalid` |

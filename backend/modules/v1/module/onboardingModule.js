@@ -552,8 +552,8 @@ const onboardingModule = {
     // "Identity verification", job seekers and recruiters: starts a DigiLocker session at Surepass (config/surepass.js).
     // Answers { url, session, expires_in_seconds }: the app keeps session, sends the user to url (DigiLocker), and
     // calls completeIdentity with session when they come back to IDENTITY.RETURN_PATH. Nothing is stored for it.
-    // Already verified → { url: null, status }. Without SUREPASS_API_TOKEN the step passes at once in development
-    // (provider "dev_stub", also { url: null, status }) and is refused in production
+    // Already verified → { url: null, status }. Without SUREPASS_API_TOKEN it is refused (rest_identity_unavailable),
+    // in development too: local and live share one database, so a step must never pass without DigiLocker
     async startIdentity(request, res) {
         const userId = request.loginUser.id;
         try {
@@ -567,14 +567,7 @@ const onboardingModule = {
             }
 
             if (!surepass.isReady()) {
-                if (process.env.NODE_ENV === "production") {
-                    return middleware.sendError(res, "rest_identity_unavailable");
-                }
-                const errorKey = await verifyIdentityStep(userId, "dev_stub");
-                if (errorKey) {
-                    return middleware.sendError(res, errorKey);
-                }
-                return middleware.sendSuccess(res, "rest_identity_verified", { url: null, status: await buildStatus(userId) });
+                return middleware.sendError(res, "rest_identity_unavailable");
             }
 
             const started = await surepass.startDigilocker(identityReturnUrl());

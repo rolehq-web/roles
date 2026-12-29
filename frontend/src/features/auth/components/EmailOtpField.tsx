@@ -4,7 +4,7 @@ import type { ApiResponse, OtpData } from '@/types/api';
 import { authService } from '@/services/auth.service';
 import { errMsg } from '@/services/api-client';
 import { toast } from '@/store/ui-store';
-import { emailError } from '@/features/onboarding/lib/validators';
+import { emailError, normEmail } from '@/features/onboarding/lib/validators';
 import { DemoCode } from './DemoCode';
 import { useResendWait } from './PhoneOtpField';
 import { CodeInput } from './CodeInput';
@@ -21,7 +21,7 @@ export interface EmailOtpValue {
 export const emptyEmail = (): EmailOtpValue => ({ email: '', otp: '', sentTo: '', token: '' });
 
 /** The email as the server saves it. */
-export const cleanEmail = (e: string) => e.trim().toLowerCase();
+export const cleanEmail = normEmail;
 
 /**
  * Email, "Send code" and the email code box (sign-up by default; the account screen passes its own `send`).

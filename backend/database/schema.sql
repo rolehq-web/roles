@@ -165,7 +165,7 @@ CREATE TABLE verification_steps (
     client_email   VARCHAR(256),                       -- client_attestation only
     domain         VARCHAR(256),                       -- domain: the company domain, checked live
     work_email     VARCHAR(256),                       -- work_email: the mailbox confirmed with a code
-    provider       VARCHAR(32),                        -- identity: who checked it (e.g. digilocker; dev_stub in development)
+    provider       VARCHAR(32),                        -- identity: who checked it (digilocker; dev_stub on old test rows)
     is_active      SMALLINT NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
     is_deleted     SMALLINT NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),

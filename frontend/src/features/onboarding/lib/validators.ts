@@ -2,10 +2,13 @@
 
 export const FREE_MAIL = ['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.in', 'yahoo.co.in', 'ymail.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'rediffmail.com', 'icloud.com', 'me.com', 'proton.me', 'protonmail.com', 'aol.com', 'zoho.com'];
 
+/** The email as the server saves it: lower-case, with spaces and invisible characters (often pasted in) removed. */
+export const normEmail = (e: string) => (e || '').replace(/[\s\u00A0\u200B-\u200D\u2060\uFEFF]/g, '').toLowerCase();
+
 export function emailError(e: string, work = false): string {
-  e = (e || '').trim().toLowerCase();
+  e = normEmail(e);
   if (!e) return 'Enter an email address.';
-  if (!/^[a-z0-9._%+-]+@([a-z0-9-]+\.)+[a-z]{2,}$/.test(e) || /\.\./.test(e)) return 'That email address is not valid. Use the form name@company.com.';
+  if (!/^[a-z0-9._%+-]+@([a-z0-9-]+\.)+[a-z]{2,}$/.test(e) || /\.\./.test(e)) return 'That email address is not valid. Use the form name@example.com.';
   if (work && FREE_MAIL.indexOf(e.split('@')[1]) >= 0) return 'Use an email on your company domain. Free mail addresses cannot verify a company.';
   return '';
 }
