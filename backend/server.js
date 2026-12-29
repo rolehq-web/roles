@@ -55,6 +55,8 @@ app.use(middleware.extractHeaderLanguage);
 
 app.use("/uploads", express.static("uploads"));
 
+// The visitor's IP sent by the frontend's proxy (with the api-key), so per-IP limits count each visitor, not the frontend
+app.use(middleware.clientIp);
 // Every API request from one IP, before the api-key and token checks reach the database (constant.RATE_LIMITS.API_PER_IP)
 app.use(middleware.rateLimiter(constant.RATE_LIMITS.API_PER_IP.max, constant.RATE_LIMITS.API_PER_IP.minutes));
 app.use(middleware.checkApi);

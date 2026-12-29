@@ -75,6 +75,7 @@ backend/
 5. Body parsers: JSON, form-urlencoded, and `text/plain` (encrypted bodies), max 100 KB each.
 6. `middleware.extractHeaderLanguage`: `Accept-Language` → `res.locals.language` (`en` / `hi` / `gu`, default `en`).
 7. `/uploads`: static files (public: never save ID documents or resumes here).
+7a. `middleware.clientIp`: the frontend's proxy calls the API from its own server, so every visitor would have its IP; it sends the visitor's address in `x-client-ip` (from Cloudflare's `cf-connecting-ip` on Render), and that header becomes `req.ip` only when the request has the right `api-key` and the value is an IP. Every per-IP limit and saved IP then counts the visitor.
 7b. Per-IP limit on every request after this point: `constant.RATE_LIMITS.API_PER_IP` (3000 / 15 min), before the api-key and token checks reach the database.
 8. `middleware.checkApi`: the `api-key` header must equal `API_KEY` (else 401, code `-1`).
 9. `middleware.decryption`: a `text/plain` body is AES-decrypted into `req.body`. JSON and form-data pass through.

@@ -6,6 +6,13 @@ import type { NextRequest } from 'next/server';
 const BACKEND = (process.env.BACKEND_URL || 'http://localhost:5020').replace(/\/$/, '');
 const PASS = ['token', 'authorization', 'accept-language', 'content-type'];
 
+/** The visitor's IP as the host's edge saw it (Cloudflare first: a browser can't set these past it), else the
+    first X-Forwarded-For entry; '' when unknown (local), then the backend uses the address it sees. */
+function clientIp(req: NextRequest): string {
+  const forwarded = (req.headers.get('x-forwarded-for') || '').split(',')[0];
+  return (req.headers.get('cf-connecting-ip') || req.headers.get('true-client-ip') || req.headers.get('x-real-ip') || forwarded || '').trim();
+}
+
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
   const url = BACKEND + '/api/v1/' + path.map(encodeURIComponent).join('/') + new URL(req.url).search;
@@ -15,6 +22,10 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     const v = req.headers.get(h);
     if (v) headers[h] = v;
   });
+  // The visitor's address: this server calls the backend for every visitor, so without it they all share one
+  // per-IP limit there. Set by the host's edge (Render runs behind Cloudflare); the backend believes it only with the api-key
+  const visitor = clientIp(req);
+  if (visitor) headers['x-client-ip'] = visitor;
 
   const init: RequestInit = { method: req.method, headers, cache: 'no-store' };
   if (req.method !== 'GET' && req.method !== 'HEAD') init.body = await req.arrayBuffer();

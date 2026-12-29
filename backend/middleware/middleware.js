@@ -1,6 +1,7 @@
 import localizify from "localizify";
 import CryptoJS from "crypto-js";
 import jwt from "jsonwebtoken";
+import net from "net";
 import { rateLimit } from "express-rate-limit";
 import Codes from "../config/status_codes.js";
 import constant from "../config/constant.js";
@@ -58,6 +59,17 @@ const sendServerError = (res, where, error) => {
 const extractHeaderLanguage = (req, res, next) => {
     const lang = (req.headers["accept-language"] || "").slice(0, 2).toLowerCase();
     res.locals.language = constant.LANGUAGES.includes(lang) ? lang : constant.DEFAULT_LANGUAGE;
+    next();
+};
+
+// The frontend's proxy calls the API from its own server, so req.ip is the frontend's address for every visitor and
+// all of them would share one per-IP limit. It sends the visitor's address in x-client-ip; that header is believed
+// only with the right api-key (which only the frontend's server has). Runs before every per-IP limit (server.js)
+const clientIp = (req, res, next) => {
+    const visitor = String(req.headers["x-client-ip"] || "").trim();
+    if (visitor && req.headers["api-key"] === process.env.API_KEY && net.isIP(visitor)) {
+        Object.defineProperty(req, "ip", { value: visitor, configurable: true, enumerable: true });
+    }
     next();
 };
 
@@ -203,6 +215,7 @@ export default {
     sendError,
     sendServerError,
     extractHeaderLanguage,
+    clientIp,
     checkApi,
     decryption,
     tokenMiddleware,
