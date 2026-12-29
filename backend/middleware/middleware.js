@@ -174,7 +174,7 @@ const rateLimiter = (maxRequests, windowMinutes) => rateLimit({
 });
 
 // At most maxRequests per logged-in account in windowMinutes (HTTP 429 after that). Goes after tokenMiddleware,
-// for things that cost money per call whatever the IP (e.g. the Digio identity check)
+// for things that cost money per call whatever the IP (e.g. a DigiLocker session of the identity step)
 const accountRateLimiter = (maxRequests, windowMinutes) => rateLimit({
     limit: maxRequests,
     windowMs: windowMinutes * 60 * 1000,

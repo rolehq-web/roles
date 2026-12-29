@@ -8,6 +8,8 @@ export interface SaveProfileBody extends ProfileCardFields {
   strengths: string;
   growth_areas: string;
   disability?: string | null;
+  /** The job seeker's pick; left out = keep the saved value. */
+  gender?: Profile['gender'];
 }
 
 export interface ProfileFile {

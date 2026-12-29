@@ -56,6 +56,8 @@ export interface VerificationStep {
   domain: string | null;
   work_email: string | null;
   files: StepFile[];
+  /** After Submit: a resume step whose files may still be replaced (until the card is published). */
+  replaceable?: boolean;
 }
 
 export interface FounderInfo {
@@ -199,7 +201,7 @@ export interface Profile extends ProfileCardFields {
   strengths: string | null;
   growth_areas: string | null;
   disability: string | null;
-  /** From DigiLocker (not connected yet): read-only, null until then. */
+  /** "YYYY-MM-DD" from DigiLocker (identity step): read-only, null when it gave none. */
   date_of_birth: string | null;
   gender: 'female' | 'male' | 'non_binary' | 'not_said' | null;
   /** Entries recruiters see as self-declared. */
@@ -226,6 +228,8 @@ export interface ProfileState {
   /** May "Build it from my documents" still run (right after verification, card not published). */
   can_auto_build: boolean;
   verification: Pick<Verification, 'status' | 'due_at'>;
+  /** From DigiLocker, also while there is no card yet. */
+  date_of_birth: string | null;
   profile: Profile | null;
 }
 

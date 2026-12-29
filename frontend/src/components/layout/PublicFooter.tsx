@@ -100,15 +100,17 @@ export function PublicFooter() {
               </div>
             </div>
             <div className="lpftc2">
-              <div>
-                <h4>Get in touch</h4>
-                <ul className="lpct">
-                  <li>
-                    <Glyph name="location" />
-                    <span>{CONTACT.address}</span>
-                  </li>
-                </ul>
-              </div>
+              {CONTACT.address && (
+                <div>
+                  <h4>Get in touch</h4>
+                  <ul className="lpct">
+                    <li>
+                      <Glyph name="location" />
+                      <span>{CONTACT.address}</span>
+                    </li>
+                  </ul>
+                </div>
+              )}
               <div>
                 <h4>Follow us</h4>
                 <div className="lpsoc">

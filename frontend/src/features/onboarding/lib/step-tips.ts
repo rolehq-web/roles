@@ -12,12 +12,6 @@ const COMPANY = [
   'A PDF downloaded from MCA or GST works better than a photo of a printout.',
 ];
 
-const IDENTITY = [
-  'Only the front of the card is needed. Your Aadhaar number is never saved.',
-  'Type your name exactly as it is printed on the card.',
-  'Good light, no glare, and all four corners inside the photo.',
-];
-
 export const STEP_TIPS: Partial<Record<StepKey, string[]>> = {
   inst: [
     'Your name and the institution’s name must both be visible.',
@@ -49,7 +43,7 @@ export const STEP_TIPS: Partial<Record<StepKey, string[]>> = {
   fl4: ['The code goes to a mailbox on your verified domain, so use your work address.'],
 };
 
-/** The tips of a step (identity steps share one list); empty when it has none. */
-export function tipsFor(k: StepKey, identity: boolean): string[] {
-  return identity ? IDENTITY : STEP_TIPS[k] || [];
+/** The tips of a step; empty when it has none. */
+export function tipsFor(k: StepKey): string[] {
+  return STEP_TIPS[k] || [];
 }

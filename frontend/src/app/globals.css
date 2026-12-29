@@ -61,7 +61,7 @@ body.noside .navtg{opacity:1;pointer-events:auto}body.noside .sidetg{display:non
 .lt-meta{font-size:calc(var(--ew) * .03);line-height:1.9;color:#2B3443}
 .lt-meta i{font-style:normal;margin:0 .8em;opacity:.6}
 .env-seal{position:absolute;left:50%;top:52%;translate:-50% -50%;width:calc(var(--eh) * .35);height:calc(var(--eh) * .35);z-index:7;filter:drop-shadow(0 4px 5px rgba(70,35,18,.38))}
-.env-seal svg{display:block;width:100%;height:100%;overflow:visible}
+.env-seal img{display:block;width:100%;height:100%;object-fit:contain}
 /* sequence: envelope lands -> seal pulses -> flap opens -> letter rises out of the pocket, border draws -> actions fade in */
 .env-on .env{animation:envIn .8s cubic-bezier(.2,.8,.2,1) .1s both}
 .env-on .env-seal{animation:sealPulse .7s ease-in-out .85s both}
@@ -923,6 +923,7 @@ button.vrow.sel span[style*="clay"],button.req.sel .stl.recv{color:var(--ink)!im
 @media (max-width:600px){.lpftin{padding:44px 16px 28px}.lpftc,.lpftc2{grid-template-columns:1fr}.lpftb{padding:18px 16px}}
 .lpwm{height:.92em;width:auto;vertical-align:-.12em;display:inline-block}.lpwmw{white-space:nowrap}
 /* landing "I am a" cards: zoom on hover */.lphero .opt{transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s ease,background .25s ease}.lphero .opt:hover{transform:scale(1.05);box-shadow:0 18px 40px rgba(0,0,0,.35),0 0 0 2px var(--clay);background:#fff}.lphero .opt:active{transform:scale(1.02)}
+/* the card pressed or picked turns orange (after the hover rule, so white never wins) */.lphero .opt:active,.lphero .opt.sel,.lphero .opt.sel:hover{background:var(--clay-light);color:var(--ink);box-shadow:0 18px 40px rgba(0,0,0,.35),0 0 0 2px var(--clay)}.lphero .opt:active .s,.lphero .opt.sel .s{color:var(--ink-700)}
 .lpblog .lpbimg{background-size:cover!important;background-position:center!important;background-repeat:no-repeat!important}
 /* jobs page v2 */
 .jpg{padding-top:40px}.jpg .h-xl{margin:0}
@@ -1094,7 +1095,7 @@ button.vrow.sel span[style*="clay"],button.req.sel .stl.recv{color:var(--ink)!im
 .dtable.poker .dcol{position:relative;z-index:5}
 .dtable.poker .dhint{z-index:6}
 .dtable.poker .dchips{display:flex;position:absolute;left:9%;top:15%;flex-direction:column;align-items:center;text-align:center;gap:10px;background:none;border:0;box-shadow:none;padding:0;z-index:4}
-.dtable.poker .dchips svg{width:64px;height:64px}
+.dtable.poker .dchips>svg{width:64px;height:64px}
 .dtable.poker .dchips .dct{display:flex;flex-direction:column;align-items:center;gap:4px}
 .dtable.poker .dchips .dct b{font-size:22px;color:#fff}
 .dtable.poker .dchips .dct span{font-size:15px;color:rgba(247,241,232,.7)}
@@ -1275,7 +1276,7 @@ a{color:inherit;text-decoration:none}
 .dtable.poker .dcol{position:relative;z-index:5}
 .dtable.poker .dhint{z-index:6}
 .dtable.poker .dchips{display:flex;position:absolute;left:9%;top:15%;flex-direction:column;align-items:center;text-align:center;gap:10px;background:none;border:0;box-shadow:none;padding:0;z-index:4}
-.dtable.poker .dchips svg{width:64px;height:64px}
+.dtable.poker .dchips>svg{width:64px;height:64px}
 .dtable.poker .dchips .dct{display:flex;flex-direction:column;align-items:center;gap:4px}
 .dtable.poker .dchips .dct b{font-size:22px;color:#fff}
 .dtable.poker .dchips .dct span{font-size:15px;color:rgba(247,241,232,.7)}
@@ -1355,7 +1356,7 @@ a{color:inherit;text-decoration:none}
 .dtable.poker .deck-logo,.dtable.poker .dhint{display:none}
 .dtable.poker .flban{position:static;transform:none;white-space:normal;border-radius:16px}
 .dtable.poker .dchips{margin:0;gap:10px;text-align:left}
-.dtable.poker .dchips svg{width:34px;height:34px}
+.dtable.poker .dchips>svg{width:34px;height:34px}
 .dtable.poker .dchips .dct{align-items:flex-start;gap:1px}
 .dtable.poker .dchips .dct b{font-size:15px}
 .dtable.poker .dchips .dct span{font-size:12px}
@@ -1390,7 +1391,7 @@ a{color:inherit;text-decoration:none}
 /* phone: shorter card, so card + buttons + Matches fit one screen */
 @media (max-width:999px){
 .dtable.poker .dfelt{gap:10px;padding:16px 14px}
-.dtable.poker .dchips svg{width:28px;height:28px}
+.dtable.poker .dchips>svg{width:28px;height:28px}
 .dtable.poker .dchips .dct span:last-child:not(:nth-child(2)){display:none}
 .dtable.poker .drow{gap:12px 36px}
 .dtable.poker .drow>.coin{width:56px;height:56px}
@@ -1738,3 +1739,83 @@ a.msp-line{color:var(--clay-light);text-decoration:none}a.msp-line:hover{text-de
 .bub.typing span:nth-child(3){animation-delay:.3s}
 @keyframes typingDot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-4px);opacity:1}}
 @media (prefers-reduced-motion:reduce){.bub.typing span{animation:none;opacity:.7}}
+
+/* Discover: the notes above the card (Founder / browsing / publish banners, the job picker, the drag hint)
+   are one stack at the top of the table; useFitDeck keeps the deck below it, so no note covers the card */
+.dtable .dtop{position:absolute;top:18px;left:50%;transform:translateX(-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:calc(100% - 48px)}
+.dtable .dtop:empty{display:none}
+.dtable .dtop>.flban,.dtable .dtop>.dhint{position:static;transform:none;top:auto;left:auto}
+.dtable .dtop>.dhire{margin:0}
+@media (max-width:999px){.dtable .dtop{display:contents}}
+/* Discover: the table as in the design mockup (Dec 2026). A stadium-shaped table with a thin walnut rim, navy felt and
+   a dashed inner line; the engraved rôle. behind a 440px card; Credits at the top left; the hint at the top. The × / ✓
+   chips and the card piles stay as they were. Desktop only (the phone layout is below 1000px). Matches keeps its own. */
+@media (min-width:1000px){
+.dtable.poker:not(.mtable) .dfelt{border:13px solid #6a4530;border-radius:220px;background:radial-gradient(ellipse at center,#2d3a4d 0%,#1f2937 65%,#17202b 100%);box-shadow:inset 0 0 60px rgba(0,0,0,.5),0 18px 36px rgba(0,0,0,.25);padding:78px 60px 70px}
+.dtable.poker:not(.mtable) .dfelt:before{display:block;inset:16px;border-radius:200px;border:1.5px dashed rgba(247,241,232,.12)}
+.dtable.poker:not(.mtable) .deck-logo{opacity:1}
+.dtable.poker:not(.mtable) .dcol{width:440px}
+.dtable.poker:not(.mtable) .dtop{top:34px}
+.dtable.poker:not(.mtable) .dchips{top:44px;left:78px;gap:3px}
+.dtable.poker:not(.mtable) .dchips>svg{width:42px;height:42px;margin-bottom:6px}
+.dtable.poker:not(.mtable) .dchips .dct{gap:1px}
+.dtable.poker:not(.mtable) .dchips .dct b{font-size:14px}
+.dtable.poker:not(.mtable) .dchips .dct span{font-size:11.5px;color:rgba(247,241,232,.6)}
+}
+@media (min-width:1000px) and (max-width:1250px){
+.dtable.poker:not(.mtable) .dfelt{border-radius:160px;padding:64px 36px 70px}
+.dtable.poker:not(.mtable) .dfelt:before{border-radius:140px}
+}
+/* the orange full stop of "rôle." where the name is typed (as in the logo) */
+.bdot{color:#BA6B4B}
+/* After Submit: the files of a verification step, under its title */
+.vfiles{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.vfiles li{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);min-width:0}
+.vfiles li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.vfiles li em{font-style:normal;color:var(--text-3);flex-shrink:0}
+/* Landing: the opening animation (EntryIntro) */
+.eintro,#main.scrin>.eintro{animation:none}
+.eintro{position:fixed;inset:0;z-index:1000;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none}
+.eintro-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.eintro-flare{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle at var(--fx,50%) var(--fy,50%),rgba(214,142,88,.7),rgba(180,109,57,.25) 32%,transparent 62%)}
+.eintro-hint{position:absolute;left:0;right:0;bottom:8vh;text-align:center;font:600 11.5px var(--ui);letter-spacing:.2em;text-transform:uppercase;color:rgba(247,241,232,.5);pointer-events:none;transition:opacity .5s;animation:eintroHint 1.2s ease .6s both}
+@keyframes eintroHint{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.lphero{transform-origin:50% 40%}
+
+/* ---------- Matches → Cards on phones / tablets: no table frame, the card full width, browse above it ---------- */
+.msp-nav{display:none}
+@media (max-width:999px){
+ .dtable.mtable.poker{padding:10px 14px 32px}
+ .dtable.mtable.poker .dfelt{min-height:0;border:0;border-radius:0;background:none;box-shadow:none;padding:0;overflow:visible}
+ .dtable.mtable.poker .dfelt:before,.dtable.mtable.poker .deck-logo{display:none}
+ .msp{max-width:480px;margin:0 auto;gap:14px}
+ .msp-nav{position:sticky;top:calc(var(--tbh) + 8px);z-index:19;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px;border-radius:999px;background:rgba(22,29,39,.86);border:1px solid rgba(247,241,232,.12);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 10px 24px rgba(0,0,0,.25)}
+ .msp-nav .msp-arrow{width:40px;height:40px;flex:none}
+ .msp-navmid{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+ .msp-nav .mdots{margin:0;gap:5px}
+ .msp-nav .mdots i{width:6px;height:6px}.msp-nav .mdots i.on{width:18px}
+ .msp-side .msp-top,.msp-side .msp-dots{display:none}
+ .msp #msw{border-radius:22px;box-shadow:0 18px 44px rgba(0,0,0,.4)}
+ .msp-side{padding:20px 18px;gap:12px;border-radius:22px;background:rgba(247,241,232,.05);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+ /* the card right above already carries the name */
+ .msp-name{display:none}
+ .msp-for{margin-top:0;font-size:15px}
+}
+@media (max-width:600px){
+ .msp #msw .head{padding:18px 18px 16px}
+ .msp #msw .head .nm{font-size:30px;margin-top:10px}
+ .msp #msw .head .sb{font-size:14px}
+ .msp #msw .body{padding:16px 18px 20px}
+ .msp #msw .p-text{font-size:14px}
+ .msp #msw .stat{padding:10px 12px}
+ .msp #msw .stat .v{font-size:14.5px;line-height:1.3}
+}
+/* While the "checking your documents" note is on top of the page (VerificationBanner sets --vbh to its height), the
+   full-height screens are that much shorter, so the table's rim and the match buttons stay on the screen */
+:root{--vbh:0px}
+.dtable,.rvstage,.chat3{--vh100:calc(100vh - var(--vbh))}
+@supports (height:100dvh){.dtable,.rvstage,.chat3{--vh100:calc(100dvh - var(--vbh))}}
+@media (min-width:900px){
+ .dtable,.rvstage,.chat3{--vh100:calc(100vh / var(--ui-zoom) - var(--vbh))}
+ @supports (height:100dvh){.dtable,.rvstage,.chat3{--vh100:calc(100dvh / var(--ui-zoom) - var(--vbh))}}
+}

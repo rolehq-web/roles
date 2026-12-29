@@ -52,15 +52,20 @@ export function colorFor(name: string): string {
 }
 
 const lpa = (n: number) => Math.round(n / 10000) / 10;
+const perMonth = (n: number) => Math.round(n / 12).toLocaleString('en-IN');
 
-/** "₹4–6 LPA", "₹25,000 / month" or "Not disclosed". */
-export function payText(j: ApiJob): string {
+/** Pay is shown per month for internships, freelance and part-time work, and in LPA only for full-time jobs. */
+export const payIsMonthly = (t: ApiJob['job_type']) => t !== 'full_time';
+
+/** "₹4–6 LPA" (full-time), "₹25,000 / month" (every other type) or "Not disclosed". Salaries are kept in ₹ a year. */
+export function payText(j: Pick<ApiJob, 'salary_min' | 'salary_max' | 'job_type'>): string {
   const a = Number(j.salary_min) || 0;
   const b = Number(j.salary_max) || 0;
   if (!a && !b) return 'Not disclosed';
-  if (j.job_type === 'internship' && b && b < 600000)
-    return '₹' + Math.round((a || b) / 12).toLocaleString('en-IN') + (b && a !== b ? '–' + Math.round(b / 12).toLocaleString('en-IN') : '') + ' / month';
-  return '₹' + lpa(a || b) + (b && a !== b ? '–' + lpa(b) : '') + ' LPA';
+  const lo = a || b;
+  const hi = b || a;
+  if (payIsMonthly(j.job_type)) return '₹' + perMonth(lo) + (hi !== lo ? '–' + perMonth(hi) : '') + ' / month';
+  return '₹' + lpa(lo) + (hi !== lo ? '–' + lpa(hi) : '') + ' LPA';
 }
 
 const nums = (s: string) => (String(s).match(/\d+(\.\d+)?/g) || []).map(Number);
@@ -94,6 +99,38 @@ export function payRupees(text: string): [number, number] | null {
   };
   const a = Math.round(rupees(n[0]));
   const b = Math.round(rupees(n[1] ?? n[0]));
+  return [Math.min(a, b), Math.max(a, b)];
+}
+
+/**
+ * The Post a job salary box → [min, max] in ₹ a year, null for "Not disclosed", or a message saying what is wrong.
+ * Full-time pay is written in LPA ("8–12 LPA", "8-12", "6 lakh"; a big number like 6,00,000 is ₹ a year); every
+ * other type is written per month ("₹20,000", "15,000–25,000 / month", "20k"). The other unit is refused.
+ */
+export function payFromForm(text: string, type: ApiJob['job_type']): [number, number] | null | string {
+  const p = String(text).toLowerCase().replace(/,/g, '');
+  if (/disclosed/.test(p)) return null;
+  const n = nums(p);
+  if (!n.length) return 'No amount found.';
+  const thousand = /\d\s*k\b/.test(p) ? 1000 : 1;
+  const yearly = /lpa|lakh|lac|\d\s*l\b|crore|\d\s*cr\b|annum|\bp\.?\s?a\b|year|\byr/.test(p);
+  const monthly = /month|\bp\.?\s?m\b|\/\s*mo?\b/.test(p);
+  let r: number[];
+  if (payIsMonthly(type)) {
+    if (yearly) return 'Write it per month, not in LPA or a year (e.g. ₹20,000 / month).';
+    r = n.slice(0, 2).map((v) => v * thousand);
+    if (r.some((v) => v < 100)) return 'Write the full amount per month (e.g. 20000 or 20k), not in lakh.';
+    r = r.map((v) => v * 12);
+  } else {
+    if (monthly) return 'Full-time salary is written in LPA (e.g. 8–12 LPA), not per month.';
+    const crore = /\d\s*cr\b|crore/.test(p);
+    r = n.slice(0, 2).map((v) => {
+      v *= thousand;
+      return crore ? v * 1e7 : v < 1000 ? v * 1e5 : v;
+    });
+  }
+  const a = Math.round(r[0]);
+  const b = Math.round(r[1] ?? r[0]);
   return [Math.min(a, b), Math.max(a, b)];
 }
 

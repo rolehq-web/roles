@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import Script from 'next/script';
 import { Cormorant_Garamond, Montserrat } from 'next/font/google';
 import { Providers } from '@/components/layout/Providers';
 import './globals.css';
@@ -19,6 +20,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${display.variable} ${ui.variable}`}>
       <body suppressHydrationWarning>
+        {/* The landing page's opening animation plays once per session and never with "reduce motion": when it
+            won't play, hide it before the first paint (EntryIntro then removes it) */}
+        <Script id="intro-gate" strategy="beforeInteractive">
+          {`try{if(sessionStorage.getItem('role_intro_seen')||matchMedia('(prefers-reduced-motion: reduce)').matches){var s=document.createElement('style');s.textContent='.eintro{display:none!important}';document.head.appendChild(s)}}catch(e){}`}
+        </Script>
         <Providers>{children}</Providers>
       </body>
     </html>

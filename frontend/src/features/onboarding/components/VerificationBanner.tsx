@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ROUTES } from '@/constants/routes';
 import { Icon } from '@/components/ui/Icon';
@@ -51,10 +51,25 @@ export function VerificationBanner() {
     setShow(true);
   }, [pending, userId]);
 
-  if (!show || !pending) return null;
+  // full-height screens (the Discover table, the match reveal, the chat) give up this much height (--vbh, globals.css)
+  const box = useRef<HTMLDivElement>(null);
+  const open = show && pending;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!open || !el) return;
+    const root = document.documentElement;
+    const ro = new ResizeObserver(() => root.style.setProperty('--vbh', el.offsetHeight + 'px'));
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty('--vbh');
+    };
+  }, [open]);
+
+  if (!open) return null;
   const late = verification?.due_at && new Date(verification.due_at).getTime() < Date.now();
   return (
-    <div className="wrap" style={{ paddingBottom: 0 }}>
+    <div className="wrap" style={{ paddingBottom: 0 }} ref={box}>
       <div className="note" role="status" style={{ background: 'rgba(180,109,57,.16)', color: 'var(--sand)', position: 'relative', paddingRight: 44 }}>
         <button
           type="button"

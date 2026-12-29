@@ -6,7 +6,6 @@ import { openModal } from '@/store/ui-store';
 import { openProfile } from '@/store/app-store';
 import { useSession } from '@/store/session-store';
 import { RefBadge, RepBadge, Stats, StrengthsGrowth, Tags } from './badges';
-import { companyCredits } from '../lib/reputation';
 
 const CARD_TEXT = 280;
 const CARD_TAGS = 8;

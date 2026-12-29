@@ -2,7 +2,6 @@
    with how many cards each would show given the other picks (so a choice that gives nothing is never offered).
    Within a group any choice may match; across groups all must. Job seekers filter jobs, recruiters filter job seekers. */
 import { SALARY, type Profile } from '@/constants/demo-data';
-import { companyCredits, repTier } from '@/features/app/lib/reputation';
 import { JOB_TYPE, WORK_MODE } from '@/features/jobs/lib/job-utils';
 import type { Role } from '@/types/api';
 import { inSector, SECTORS, textHas } from './sector';
@@ -54,7 +53,6 @@ export const GROUPS: Record<Role, Group[]> = {
     { name: 'City', values: (p) => citiesOf(job(p)?.location) },
     { name: 'Job type', values: (p) => (job(p) && JOB_TYPE[job(p)!.job_type] ? [JOB_TYPE[job(p)!.job_type]] : []) },
     { name: 'Company size', values: (p) => sizeOf(job(p)?.team_size), order: SIZES.map(([, n]) => n) },
-    { name: 'Recruiter badge', values: (p) => (job(p) ? [repTier(companyCredits(job(p)!.company_name)).name] : []) },
   ],
   employer: [
     sectorGroup,

@@ -197,7 +197,8 @@ Sets the new password, lifts the login lock and logs the user out on every devic
 | POST `/onboarding/candidate-type` | candidate | `{ "candidate_type": "full_time" }` (`full_time`/`freelancer`/`intern`) | Status |
 | POST `/onboarding/company-type` | employer | `{ "company_type": "registered_company" }` (or `founder`) | Status |
 | POST `/onboarding/documents/:step` | both | multipart: `files`, + `doc_type` or `business_type` | Status |
-| POST `/onboarding/identity` | both | form-data `aadhaar_name` (name as printed on the card) + `aadhaar_front` (JPG / PNG of the Aadhaar card's front, ≤ 5 MB), checked by Digio; the card's name must be `aadhaar_name`. No face match | Status |
+| POST `/onboarding/identity/start` | both, 5 a day | – | `{ "url", "session", "expires_in_seconds": 600 }`: keep `session`, send the user to `url` (DigiLocker). Already verified, or development without a token: `{ "url": null, "status": <Status> }` |
+| POST `/onboarding/identity/complete` | both | `{ "session": "..." }`, when DigiLocker sent the user back to `/onboarding/identity` | Status. Not finished → `rest_identity_not_completed`; no Aadhaar in that DigiLocker → `rest_identity_not_aadhaar`; older than an hour or of another user → `rest_identity_session_expired` |
 | POST `/onboarding/client-attestation` | candidate (freelancer), 5 a day | `{ "client_name": "...", "client_email": "..." }` | Status. The client is emailed a link to `/attest?token=…` |
 | GET `/onboarding/client-attestation/answer` | public (the client) | `?token=` | `{ "freelancer", "client_name", "status", "answered" }`; bad / expired link → `rest_attestation_link_invalid` |
 | POST `/onboarding/client-attestation/answer` | public (the client) | `{ "token": "...", "answer": "yes" \| "no" }` | The same; the step becomes `verified` / `rejected`. Answered already → `code: 0`, `rest_attestation_answered` |
@@ -335,7 +336,8 @@ Shown after verification (`next_step: build_profile`). The card holds `full_name
 `experience: [{ title, company, start, end, is_current }]` (dates `"YYYY-MM"` or `"YYYY"`),
 `education: [{ degree, field, institution, start_year, year }]`, `skills: ["..."]`,
 `certifications: [{ name, issuer, year }]`, `projects: [{ title, description, link }]` (link http(s) only),
-`strengths`, `growth_areas`, `disability` (optional), and read-only `date_of_birth`, `gender` (DigiLocker, null until connected).
+`strengths`, `growth_areas`, `disability` (optional), `gender` (optional), and read-only `date_of_birth`
+(`"YYYY-MM-DD"` from DigiLocker, or null). `GET /profile/me` also answers `date_of_birth` next to `profile`, for when there is no card yet.
 
 Experience, education and certification entries also come back with `from_documents` (exactly what the resume says)
 and `verified` (from the documents **and** the documents passed the check) → show "Verified", else "Add proof".

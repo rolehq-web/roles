@@ -3,12 +3,14 @@ import Link from 'next/link';
 import { ROUTES } from '@/constants/routes';
 import { StepBar } from '@/features/onboarding/components/parts';
 import { ProfileChoiceHead } from '@/features/onboarding/components/ProfileChoiceHead';
+import { ProfileBack } from '@/features/onboarding/components/ProfileBack';
 
 export const metadata: Metadata = { title: 'Build your profile' };
 
 export default function ProfileChoicePage() {
   return (
     <div className="narrow">
+      <ProfileBack />
       <StepBar n={3} of={4} />
       <ProfileChoiceHead />
       <div className="card" style={{ border: '2px solid var(--clay)' }}>

@@ -1,5 +1,6 @@
 'use client';
 import { useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { Field, SelectField } from '@/components/ui/Field';
 import { closeModal, toast } from '@/store/ui-store';
 import { useSession } from '@/store/session-store';
@@ -14,6 +15,8 @@ import { checkDocuments, rememberDocuments } from '../lib/document-check';
 import { LoadingQuote } from '@/components/ui/LoadingQuote';
 import { UploadOverlay } from '@/components/ui/UploadOverlay';
 import { tipsFor } from '../lib/step-tips';
+import { pendingIdentity, rememberIdentity } from '../lib/identity-session';
+import { ROUTES } from '@/constants/routes';
 import { StepTips } from './StepTips';
 
 const IMG_PDF = ['pdf', 'jpg', 'jpeg', 'png'];
@@ -29,9 +32,6 @@ const UPLOAD: Partial<Record<StepKey, [string[], number, number, string, string]
   i3: [['pdf', 'doc', 'docx'], 5, 1, '.pdf,.doc,.docx', 'PDF, DOC or DOCX, up to 5 MB.'],
   f2: [IMG_PDF, 10, 6, ACCEPT_IMG_PDF, 'PDF, JPG or PNG, up to 10 MB each.'],
 };
-
-/** Identity: one photo of the front of the Aadhaar card (backend constant.IDENTITY). */
-const AADHAAR: [string[], number, number, string, string] = [['jpg', 'jpeg', 'png'], 5, 1, '.jpg,.jpeg,.png', 'JPG or PNG, up to 5 MB.'];
 
 const DONE_MSG: Partial<Record<StepKey, string>> = {
   inst: 'Institution proof received',
@@ -129,16 +129,14 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
     }
 
     if (identity) {
-      // The photo goes to the server only to be read by Digio; nothing from the card is saved.
-      const m = nameError(val('aadhaarName'), 'your name as on your Aadhaar card') || fileError(f1.current?.files, AADHAAR[0], AADHAAR[1], AADHAAR[2]);
-      if (m) return fail(m);
-      setBusyFiles([f1.current!.files![0].name]);
-      setBusy('Checking your Aadhaar…');
-      setPct(0);
-      const fd = new FormData();
-      fd.append('aadhaar_name', val('aadhaarName').trim().replace(/\s+/g, ' '));
-      fd.append('aadhaar_front', f1.current!.files![0]);
-      return done(await onboardingService.identity(fd, setPct), 'Identity verified');
+      // The user leaves for DigiLocker and comes back to ROUTES.identityReturn, which finishes the step.
+      setBusy('Opening DigiLocker…');
+      const j = await onboardingService.identityStart();
+      if (j.code !== 1 || !j.data) return fail(errMsg(j));
+      if (j.data.url === null) return done({ ...j, data: j.data.status }, 'Identity verified');
+      rememberIdentity(j.data.session);
+      window.location.assign(j.data.url);
+      return;
     }
 
     if (k === 'f1') {
@@ -191,16 +189,15 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
       <div className="warn" role="alert" style={{ display: err ? 'block' : 'none', marginBottom: 12 }}>
         {err}
       </div>
-      {busy && (isDoc || identity) && (
+      {busy && isDoc && (
         <UploadOverlay
-          title={identity ? 'Checking your Aadhaar' : busy === 'Checking document…' ? 'Checking your document' : 'Uploading your document'}
+          title={busy === 'Checking document…' ? 'Checking your document' : 'Uploading your document'}
           percent={pct}
           files={busyFiles}
           status={busy === 'Checking document…' ? 'Making sure it is the document asked for…' : undefined}
-          saving={identity ? 'Uploaded. Reading your card…' : undefined}
           quote={<LoadingQuote variant="hero" />}
         >
-          <StepTips tips={tipsFor(k, identity)} />
+          <StepTips tips={tipsFor(k)} />
         </UploadOverlay>
       )}
       <div className="row">
@@ -306,13 +303,21 @@ export function VerifyStepModal({ k }: { k: StepKey }) {
   if (identity)
     return (
       <>
-        <Title a="Identity" b={idMatch ? 'match' : 'verification'} sub="A photo of the front of your Aadhaar card" />
-        <Field label="Name as on Aadhaar card" placeholder="Full name, exactly as printed" autoComplete="off" value={val('aadhaarName')} onChange={set('aadhaarName')} />
-        {fileField('Aadhaar card (front)', f1, false, AADHAAR)}
+        <Title a="Identity" b={idMatch ? 'match' : 'verification'} sub="Share your Aadhaar from DigiLocker, the Government of India's document wallet." />
         <div className="note" style={{ marginBottom: 12 }}>
-          Type your full name exactly as it is printed on the card. The photo is only read to confirm who you are: we don&apos;t keep it or your Aadhaar number.
+          Keep the phone linked to your Aadhaar with you: DigiLocker sends a code to it. Finish within 10 minutes and you come straight back here. We never see your DigiLocker login.{' '}
+          {k === 'co2' || k === 'fl1'
+            ? 'We don’t keep your Aadhaar number or anything else from it.'
+            : 'From your Aadhaar we keep only your date of birth, for your profile. Recruiters see it after a match. We never keep your Aadhaar number, address or photo.'}
         </div>
-        {actions('Verify identity')}
+        {actions('Continue to DigiLocker')}
+        {pendingIdentity() && (
+          <p className="mt12">
+            <Link className="link" style={{ color: 'var(--clay)' }} href={ROUTES.identityReturn} onClick={closeModal}>
+              Already finished in DigiLocker? Check now
+            </Link>
+          </p>
+        )}
       </>
     );
 

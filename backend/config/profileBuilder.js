@@ -83,16 +83,18 @@ export const startProfileBuild = async (userId) => {
     const docs = await loadResumeDocuments(userId);
     const docsHash = hashOfDocuments(docs);
 
-    // Claim the build in one statement: a second request at the same moment gets no row back
+    // Claim the build in one statement: a second request at the same moment gets no row back. IS NOT TRUE, because
+    // build_status and docs_hash may be NULL: never built (the identity step made the row for the date of birth), or
+    // an unexpected error that may be tried again
     const claim = await db.query(
         `INSERT INTO candidate_profiles (user_id, source, build_status, build_started_at)
          VALUES ($1, $2, $3, NOW())
          ON CONFLICT (user_id) WHERE is_deleted = 0 DO UPDATE
              SET build_status = EXCLUDED.build_status, build_started_at = NOW(), build_error = NULL
              WHERE candidate_profiles.status = $4
-               AND NOT (candidate_profiles.build_status = $3
-                        AND candidate_profiles.build_started_at > NOW() - make_interval(mins => $5))
-               AND NOT (candidate_profiles.build_status IN ($6, $8) AND candidate_profiles.docs_hash = $7)
+               AND (candidate_profiles.build_status = $3
+                    AND candidate_profiles.build_started_at > NOW() - make_interval(mins => $5)) IS NOT TRUE
+               AND (candidate_profiles.build_status IN ($6, $8) AND candidate_profiles.docs_hash = $7) IS NOT TRUE
          RETURNING id`,
         [userId, PROFILE_SOURCES.AUTO, BUILD_STATUS.BUILDING, PROFILE_STATUS.DRAFT, PROFILE_BUILD.STALE_MINUTES,
             BUILD_STATUS.DONE, docsHash, BUILD_STATUS.FAILED],

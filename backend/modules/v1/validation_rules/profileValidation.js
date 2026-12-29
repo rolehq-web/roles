@@ -54,6 +54,8 @@ const saveProfileSchema = Joi.object({
     file_id: fileId,
   })).default([]),
   disability: Joi.string().trim().max(PROFILE_LIMITS.DISABILITY).allow(null, ""),
+  // optional: left out = keep the saved value, null / "" = not given
+  gender: Joi.string().valid(...constant.PROFILE_GENDERS).allow(null, ""),
   strengths: Joi.string().trim().min(2).max(PROFILE_LIMITS.STRENGTHS).required(),
   growth_areas: Joi.string().trim().min(2).max(PROFILE_LIMITS.STRENGTHS).required(),
 });

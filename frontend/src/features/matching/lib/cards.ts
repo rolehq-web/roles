@@ -3,6 +3,7 @@
 import type { LiveCard, Profile } from '@/constants/demo-data';
 import type { MatchCard } from '@/types/api';
 import { colorFor, expText, JOB_TYPE, payText, splitDescription } from '@/features/jobs/lib/job-utils';
+import { fmtBirthDate } from '@/features/profile/lib/profile-format';
 import { initials } from '@/lib/utils';
 
 const WORK_MODE: Record<string, string> = { onsite: 'On-site', remote: 'Remote', hybrid: 'Hybrid' };
@@ -78,7 +79,7 @@ export function cardToProfile(card: MatchCard, extra: Partial<LiveCard> = {}): P
     growth: p.growth_areas || '',
     ref: '',
     role: card.job?.title || '',
-    dob: p.date_of_birth ? new Date(p.date_of_birth).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : undefined,
+    dob: p.date_of_birth ? fmtBirthDate(p.date_of_birth) : undefined,
     gender: p.gender ? { female: 'Female', male: 'Male', non_binary: 'Non-binary', not_said: 'Prefer not to say' }[p.gender] : undefined,
     dis: p.disability || undefined,
     live: { kind: 'candidate', jobId: card.job?.id ?? 0, candidateId: card.candidate_id, card, ...extra },

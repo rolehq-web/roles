@@ -27,7 +27,7 @@ export default function RegisteredCompanyPage() {
           ),
           btn: 'Upload',
         },
-        { k: 'co2', title: 'Identity verification', sub: 'With your Aadhaar card', btn: 'Start' },
+        { k: 'co2', title: 'Identity verification', sub: 'With your Aadhaar, through DigiLocker', btn: 'Start' },
       ]}
     />
   );

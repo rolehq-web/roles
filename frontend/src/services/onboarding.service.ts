@@ -9,6 +9,8 @@ export interface AttestationView {
   answered: boolean;
 }
 
+export type IdentityStart = { url: string; session: string; expires_in_seconds: number } | { url: null; status: OnboardingStatus };
+
 /** Upload steps of POST /onboarding/documents/:step */
 export type DocStep = 'institution' | 'employment' | 'resume_docs' | 'case_studies' | 'resume' | 'company_registration';
 
@@ -19,9 +21,10 @@ export const onboardingService = {
   /** onProgress: 0–100 while the files go up (then the server checks and saves them). */
   documents: (step: DocStep, fd: FormData, onProgress?: (percent: number) => void) =>
     upload<OnboardingStatus & { allowed_types?: string[] }>(`/onboarding/documents/${step}`, fd, onProgress),
-  /** form-data aadhaar_front: a photo of the front of the Aadhaar card (read by Digio, not kept). */
-  identity: (fd: FormData, onProgress?: (percent: number) => void) =>
-    upload<OnboardingStatus & { allowed_types?: string[] }>('/onboarding/identity', fd, onProgress),
+  /** Aadhaar through DigiLocker: the link to open. url null = verified already (or no provider in development). */
+  identityStart: () => api<IdentityStart>('POST', '/onboarding/identity/start'),
+  /** Back from DigiLocker, with the session identityStart answered: did they share their Aadhaar? */
+  identityComplete: (session: string) => api<OnboardingStatus>('POST', '/onboarding/identity/complete', { session }),
   clientAttestation: (client_name: string, client_email: string) =>
     api<OnboardingStatus>('POST', '/onboarding/client-attestation', { client_name, client_email }),
   /** The freelancer's client (no login), from the emailed link: who named them, and whether they answered. */

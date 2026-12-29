@@ -48,7 +48,7 @@ export function PersonalDetails({ x }: { x: Profile }) {
         <div className="stat w">
           <div className="l">Gender</div>
           <div className="v" style={{ fontSize: 14.5 }}>
-            {x.gender}
+            {x.gender || 'Not shared'}
           </div>
         </div>
         {x.dis && (

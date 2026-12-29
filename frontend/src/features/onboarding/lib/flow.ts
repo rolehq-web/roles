@@ -1,6 +1,6 @@
 /* Maps the backend's verification status to the screens and step rows of the app. */
 import { ROUTES } from '@/constants/routes';
-import type { OnboardingStatus, Role } from '@/types/api';
+import type { OnboardingStatus, Role, VerificationStep } from '@/types/api';
 
 /** Step keys used by the screens (k) ↔ backend step keys, per role and type. */
 export type StepKey =
@@ -33,6 +33,14 @@ export function doneSteps(st: OnboardingStatus | null, role: Role): Partial<Reco
   return done;
 }
 
+/** The backend step behind a screen's step key: its status, files and whether it can still be replaced. */
+export function stepOf(st: OnboardingStatus | null, k: StepKey): VerificationStep | undefined {
+  if (!st) return undefined;
+  const map = STEP2KEY[st.role] || {};
+  const type = (st.candidate_type || st.company_type || '') as string;
+  return (st.steps || []).find((s) => (s.key === 'institution' ? map.institution : (map[type] as Record<string, StepKey> | undefined)?.[s.key]) === k);
+}
+
 /** The page for a status's `next_step`. */
 export function routeFor(st: Partial<OnboardingStatus> | null | undefined): string {
   const n = st?.next_step;
@@ -62,12 +70,13 @@ export function allowedOnboardingPages(st: OnboardingStatus): string[] {
   if (st.role === 'candidate') {
     if (n === 'institution_verification') return [ROUTES.institution];
     if (n === 'candidate_type') return [ROUTES.institution, ROUTES.candidateType];
-    if (n === 'candidate_verification') return [ROUTES.institution, ROUTES.candidateType, CANDIDATE_TYPE_PAGE[st.candidate_type || '']].filter(Boolean);
-    if (n === 'build_profile') return PROFILE_PAGES;
+    if (n === 'candidate_verification') return [ROUTES.institution, ROUTES.candidateType, CANDIDATE_TYPE_PAGE[st.candidate_type || ''], ROUTES.identityReturn].filter(Boolean);
+    // after Submit: the profile pages, and the type's steps page to see the documents and replace the resume
+    if (n === 'build_profile') return [...PROFILE_PAGES, CANDIDATE_TYPE_PAGE[st.candidate_type || '']].filter(Boolean);
     return [];
   }
   if (n === 'company_type') return [ROUTES.companyType];
-  if (n === 'company_verification') return [ROUTES.companyType, COMPANY_TYPE_PAGE[st.company_type || '']].filter(Boolean);
+  if (n === 'company_verification') return [ROUTES.companyType, COMPANY_TYPE_PAGE[st.company_type || ''], ROUTES.identityReturn].filter(Boolean);
   if (n === 'limited_access') return [ROUTES.founder];
   return [];
 }

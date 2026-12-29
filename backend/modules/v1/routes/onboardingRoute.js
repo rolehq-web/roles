@@ -2,11 +2,11 @@ import express from "express";
 import onboardingController from "../controllers/onboardingController.js";
 import middleware from "../../../middleware/middleware.js";
 import schemas from "../validation_rules/onboardingValidation.js";
-import documentUpload, { identityUpload } from "../../../config/documentUpload.js";
+import documentUpload from "../../../config/documentUpload.js";
 import constant from "../../../config/constant.js";
 
 const {
-  documentSchema, candidateTypeSchema, companyTypeSchema, identitySchema, clientAttestationSchema,
+  documentSchema, candidateTypeSchema, companyTypeSchema, identityCompleteSchema, clientAttestationSchema,
   attestationLinkSchema, attestationAnswerSchema, domainSchema, workEmailSchema, workEmailVerifySchema,
 } = schemas;
 const { RATE_LIMITS, ROLES, IDENTITY, CLIENT_ATTESTATION } = constant;
@@ -20,6 +20,7 @@ const uploadLimit = middleware.rateLimiter(RATE_LIMITS.UPLOAD.max, RATE_LIMITS.U
 const codeLimit = middleware.rateLimiter(RATE_LIMITS.SEND_OTP.max, RATE_LIMITS.SEND_OTP.minutes);
 const identityLimit = middleware.rateLimiter(RATE_LIMITS.IDENTITY.max, RATE_LIMITS.IDENTITY.minutes);
 const identityAccountLimit = middleware.accountRateLimiter(IDENTITY.PER_ACCOUNT.max, IDENTITY.PER_ACCOUNT.minutes);
+const identityCompleteLimit = middleware.accountRateLimiter(IDENTITY.COMPLETE_PER_ACCOUNT.max, IDENTITY.COMPLETE_PER_ACCOUNT.minutes);
 // Each client attestation emails the client: a few a day per account
 const attestationAccountLimit = middleware.accountRateLimiter(CLIENT_ATTESTATION.PER_ACCOUNT.max, CLIENT_ATTESTATION.PER_ACCOUNT.minutes);
 const attestationLimit = middleware.rateLimiter(RATE_LIMITS.ATTESTATION.max, RATE_LIMITS.ATTESTATION.minutes);
@@ -38,15 +39,15 @@ onboardingRoutes.post(
   onboardingController.uploadDocuments,
 );
 
-// Aadhaar card image (front) in "aadhaar_front", checked by Digio. Limited per IP and per account (paid calls)
+// Aadhaar through DigiLocker (Surepass). start → the link the user opens; complete → called when they are back.
+// Starting is limited per IP and per account (paid calls)
+onboardingRoutes.post("/identity/start", identityLimit, anyRole, identityAccountLimit, onboardingController.startIdentity);
 onboardingRoutes.post(
-  "/identity",
-  identityLimit,
+  "/identity/complete",
   anyRole,
-  identityAccountLimit,
-  identityUpload,
-  middleware.validateJoi(identitySchema),
-  onboardingController.verifyIdentity,
+  identityCompleteLimit,
+  middleware.validateJoi(identityCompleteSchema),
+  onboardingController.completeIdentity,
 );
 
 onboardingRoutes.post("/submit", anyRole, middleware.writeRateLimiter, onboardingController.submitVerification);

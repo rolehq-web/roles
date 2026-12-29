@@ -6,6 +6,7 @@ import { Icon, Glyph, LinkedInIcon, type IconName } from '@/components/ui/Icon';
 import { JOB_CATEGORIES } from '@/features/jobs/lib/job-utils';
 import { BLOG_POSTS, DIFFERENCES, blogCardImage, type BlogPost } from '../data';
 import { BrandLogo } from './Brand';
+import { RolePicker } from './RolePicker';
 
 export function Hero() {
   return (
@@ -22,14 +23,7 @@ export function Hero() {
         <div className="h-m" style={{ fontStyle: 'normal', fontWeight: 400, marginBottom: 16, textAlign: 'center' }}>
           I am a
         </div>
-        <Link className="opt" href={`${ROUTES.signup}?as=recruiter`}>
-          <div className="t">Recruiter</div>
-          <div className="s">Discover verified talent</div>
-        </Link>
-        <Link className="opt" href={`${ROUTES.signup}?as=candidate`}>
-          <div className="t">Job seeker</div>
-          <div className="s">Build a profile and get found</div>
-        </Link>
+        <RolePicker />
         <p className="lpalt">
           Already have an account?{' '}
           <Link className="link" href={ROUTES.login}>
@@ -78,7 +72,9 @@ export function DiffSection() {
         <div className="df-row df-head">
           <div />
           <div>Other platforms</div>
-          <div className="df-us">rôle.</div>
+          <div className="df-us">
+            rôle<span className="bdot">.</span>
+          </div>
         </div>
         {DIFFERENCES.map(([ic, k, them, us]) => (
           <div className="df-row" key={k}>

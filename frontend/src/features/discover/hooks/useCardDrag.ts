@@ -176,7 +176,17 @@ export function useFitDeck(deps: unknown[]) {
       const f = document.querySelector<HTMLElement>('.dfelt');
       if (!r || !f) return;
       r.style.transform = '';
-      const cs = getComputedStyle(f);
+      f.style.paddingTop = '';
+      let cs = getComputedStyle(f);
+      // The notes above the card (.dtop) float over the table's top edge: keep the deck below them.
+      const top = f.querySelector<HTMLElement>('.dtop');
+      if (top && getComputedStyle(top).position === 'absolute' && top.offsetHeight > 0) {
+        const below = top.offsetTop + top.offsetHeight + 12;
+        if (below > parseFloat(cs.paddingTop)) {
+          f.style.paddingTop = below + 'px';
+          cs = getComputedStyle(f);
+        }
+      }
       const ah = f.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
       const aw = f.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       const k = Math.min(1, ah / r.offsetHeight, aw / r.offsetWidth);
@@ -184,7 +194,14 @@ export function useFitDeck(deps: unknown[]) {
     };
     fit();
     window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    // a note that appears or goes away (a banner, the job picker) changes the room left for the deck
+    const top = document.querySelector('.dfelt .dtop');
+    const ro = top && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fit) : null;
+    if (ro && top) ro.observe(top);
+    return () => {
+      window.removeEventListener('resize', fit);
+      ro?.disconnect();
+    };
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
 }
 

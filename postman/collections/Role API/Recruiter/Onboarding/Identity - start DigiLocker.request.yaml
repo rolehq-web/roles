@@ -1,0 +1,14 @@
+$kind: http-request
+description: |-
+  Aadhaar through DigiLocker (Surepass; paid: 5 a day per account). Open data.url in a browser, finish there, then
+  send "Identity - complete". Without a Surepass token development passes at once (url null).
+method: POST
+url: '{{base_url}}/api/v1/onboarding/identity/start'
+order: 4000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('code 1', () => pm.expect(body.code).to.eql(1));
+      if (body.data && body.data.session) pm.collectionVariables.set('identity_session', body.data.session);

@@ -12,22 +12,36 @@ import { matchingService } from '@/services/matching.service';
 import { errMsg } from '@/services/api-client';
 import type { MyJob } from '@/types/api';
 import { founderLimits } from '@/features/onboarding/actions';
-import { JOB_TYPE, MAX_SALARY, WORK_MODE, jobTypeOf, payRupees, payText, splitDescription, workModeOf } from '../lib/job-utils';
+import { JOB_TYPE, MAX_SALARY, WORK_MODE, jobTypeOf, payFromForm, payIsMonthly, payText, splitDescription, workModeOf } from '../lib/job-utils';
 import { useJobs } from '../store';
 import { accountService } from '@/services/account.service';
 
-const PAY_HELP =
-  'Write the salary as a yearly range in lakh (₹8–12 LPA), a yearly amount in rupees (₹6,00,000) or a monthly amount (₹20,000 / month), or write "Not disclosed".';
-const PAY_FORMATS = 'You can write: 8–12 LPA · 6 lakh · ₹6,00,000 · ₹20,000 / month · 20k pm · Not disclosed. Numbers only, with LPA, lakh, k or / month.';
+/** The job types a recruiter picks from: full-time pay is written in LPA, every other type per month. */
+const TYPES = [JOB_TYPE.full_time, JOB_TYPE.part_time, JOB_TYPE.internship, JOB_TYPE.freelance];
+/** "Full-time", "Internship"… from what a saved row or an older form held ("Contract" → "Freelance"). */
+const typeLabel = (y: string) => (y.trim() ? JOB_TYPE[jobTypeOf(y)] : '');
+
+/** The salary box's label, example and accepted formats for the type picked. */
+function payBox(type: string) {
+  const t = jobTypeOf(type);
+  if (!type) return { label: 'Salary / stipend *', ex: 'Pick the type first', help: 'Pick the type first: full-time salary is written in LPA, internships, freelance and part-time work per month.' };
+  if (!payIsMonthly(t)) return { label: 'Salary (LPA) *', ex: 'e.g. 8–12 LPA', help: 'In LPA (lakh a year): 8–12 LPA · 6 LPA · 4.5–6 LPA, or write "Not disclosed".' };
+  return {
+    label: (t === 'internship' ? 'Stipend' : 'Pay') + ' per month (₹) *',
+    ex: 'e.g. ₹20,000 / month',
+    help: 'Per month, in rupees: ₹20,000 · ₹15,000–25,000 · 20k' + (t === 'internship' ? '.' : ', or write "Not disclosed".'),
+  };
+}
 
 /** The line under the salary box: what can be typed, then what it will be saved as (or what is wrong). */
 function payHint(text: string, type: string): string {
-  if (!text.trim()) return PAY_FORMATS;
-  if (/disclosed/i.test(text)) return '✓ Saved as Not disclosed.';
-  const r = payRupees(text);
-  if (!r) return '⚠ No amount found. ' + PAY_FORMATS;
-  if (r[1] > MAX_SALARY) return '⚠ That is more than ₹100 crore a year. Check the zeros, or write it in LPA (e.g. 8–12 LPA).';
-  return '✓ Saved as ' + payText({ salary_min: r[0], salary_max: r[1], job_type: jobTypeOf(type) } as Parameters<typeof payText>[0]) + '.';
+  const box = payBox(type);
+  if (!text.trim() || !type) return box.help;
+  const r = payFromForm(text, jobTypeOf(type));
+  if (r === null) return '✓ Saved as Not disclosed.';
+  if (typeof r === 'string') return '⚠ ' + r + ' ' + box.help;
+  if (r[1] > MAX_SALARY) return '⚠ That is more than ₹100 crore a year. Check the zeros.';
+  return '✓ Saved as ' + payText({ salary_min: r[0], salary_max: r[1], job_type: jobTypeOf(type) }) + '.';
 }
 
 const MAX_SKILLS = 10;
@@ -77,7 +91,7 @@ export function PostJobForm() {
   const parts = (editing?.[1] || '').split(' · ');
   const [f, setF] = useState({
     t: editing?.[0] || '',
-    y: parts[0] || '',
+    y: typeLabel(parts[0] || ''),
     l: parts.slice(1).join(' · '),
     p: editing?.[2] || '',
     d: editing?.[3] || '',
@@ -95,6 +109,15 @@ export function PostJobForm() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((v) => ({ ...v, [k]: e.target.value }));
+  // A new type keeps the amount typed, rewritten in that type's unit (₹20,000 / month ↔ 2.4 LPA)
+  const setType = (e: { target: { value: string } }) => {
+    const y = e.target.value;
+    setF((v) => {
+      const r = v.y && v.p.trim() ? payFromForm(v.p, jobTypeOf(v.y)) : undefined;
+      const p = Array.isArray(r) && y ? payText({ salary_min: r[0], salary_max: r[1], job_type: jobTypeOf(y) }) : v.p;
+      return { ...v, y, p };
+    });
+  };
 
   // Editing a real job: fill every field from the server's copy (the list row holds only a summary)
   // A new job: the company line of the recruiter's newest job (worked out on the server)
@@ -139,7 +162,8 @@ export function PostJobForm() {
     const t = f.t.trim(), y = f.y.trim(), l = f.l.trim(), p = f.p.trim(), d = f.d.trim(), x = f.x.trim();
     const co = f.co.trim();
     if (!t || !co || !y || !l || !p || !d) return setErr('Fill in all fields marked *.');
-    if (/intern/i.test(y) && /^(0|unpaid|nil|none|-)$/i.test(p)) return setErr('Internships must pay a stipend.');
+    const type = jobTypeOf(y);
+    if (type === 'internship' && (/^(0|unpaid|nil|none|-)$/i.test(p) || /disclosed/i.test(p))) return setErr('Internships must pay a stipend. Write it per month (e.g. ₹15,000 / month).');
     const emin = f.emin === '' ? null : Number(f.emin);
     const emax = f.emax === '' ? null : Number(f.emax);
     if (emin != null && emax != null && emax < emin) return setErr('Experience "to" must be at least "from".');
@@ -160,7 +184,7 @@ export function PostJobForm() {
       title: t,
       company_name: co,
       location: l.replace(/\s*·?\s*(remote|hybrid|onsite)\s*/gi, ' ').trim() || l,
-      job_type: jobTypeOf(y),
+      job_type: type,
       work_mode: workModeOf(l),
       experience_min: emin,
       experience_max: emax,
@@ -171,9 +195,10 @@ export function PostJobForm() {
       strengths: f.good.trim() || null,
       growth_areas: f.hard.trim() || null,
     };
-    const sal = payRupees(p);
-    if (!sal && !/disclosed/i.test(p)) return setErr('Salary: no amount found. ' + PAY_HELP);
-    if (sal && sal[1] > MAX_SALARY) return setErr('Salary: that is more than ₹100 crore a year. ' + PAY_HELP);
+    const sal = payFromForm(p, type);
+    const box = payBox(y);
+    if (typeof sal === 'string') return setErr(box.label.replace(' *', '') + ': ' + sal + ' ' + box.help);
+    if (sal && sal[1] > MAX_SALARY) return setErr(box.label.replace(' *', '') + ': that is more than ₹100 crore a year. Check the zeros.');
     if (sal) {
       body.salary_min = sal[0];
       body.salary_max = sal[1];
@@ -220,13 +245,25 @@ export function PostJobForm() {
         </div>
         <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
           <div className="grow">
-            <Field label="Type *" placeholder="Full-time / Internship / Contract" style={{ marginBottom: 14 }} value={f.y} onChange={set('y')} />
+            <div className="fld" style={{ marginBottom: 14 }}>
+              <label htmlFor="pj-type">Type *</label>
+              <select id="pj-type" value={f.y} onChange={setType}>
+                <option value="" disabled>
+                  Choose the type
+                </option>
+                {TYPES.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
           <div className="grow">
             <Field label="Location *" placeholder="e.g. Mumbai · Hybrid" style={{ marginBottom: 14 }} value={f.l} onChange={set('l')} />
           </div>
         </div>
-        <Field label="Salary / stipend *" placeholder="e.g. ₹8–12 LPA or ₹20,000 / month" hint={payHint(f.p, f.y)} style={{ marginBottom: 14 }} value={f.p} onChange={set('p')} maxLength={64} />
+        <Field label={payBox(f.y).label} placeholder={payBox(f.y).ex} hint={payHint(f.p, f.y)} style={{ marginBottom: 14 }} value={f.p} onChange={set('p')} maxLength={64} disabled={!f.y} />
         <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
           <div className="grow">
             <Field label="Experience from (years)" inputMode="numeric" placeholder="e.g. 2" style={{ marginBottom: 14 }} value={f.emin} onChange={(e) => setF((v) => ({ ...v, emin: e.target.value.replace(/\D/g, '').slice(0, 2) }))} />

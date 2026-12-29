@@ -41,7 +41,7 @@ export default {
         SWIPE: { max: 300, minutes: 15 },        // Discover swipes (pass / request)
         ATTESTATION: { max: 30, minutes: 15 },   // the client's answer page (public, from the emailed link)
         CHAT: { max: 600, minutes: 15 },         // chat messages and polling
-        IDENTITY: { max: 20, minutes: 15 },      // Aadhaar checks with Digio (per IP; IDENTITY.PER_ACCOUNT per user)
+        IDENTITY: { max: 20, minutes: 15 },      // DigiLocker sessions started (per IP; IDENTITY.PER_ACCOUNT per user)
         API_PER_IP: { max: 3000, minutes: 15 },  // every /api request from one IP, before the api-key and token checks (server.js)
         // Per logged-in account (middleware.accountRateLimiter), whatever the IP:
         API: { max: 1500, minutes: 15 },         // every API together (server.js, middleware.apiRateLimiter)
@@ -184,15 +184,26 @@ export default {
     // verification_steps.status
     STEP_STATUS: { SUBMITTED: "submitted", VERIFIED: "verified", REJECTED: "rejected" },
     INSTITUTION_DOC_TYPES: ["id_card", "bonafide_letter", "graduation_certificate"],
-    // Identity step: one Aadhaar card image (front), read by Digio (config/digio.js). Each check is a paid call,
-    // so an account gets PER_ACCOUNT checks per window on top of the per-IP RATE_LIMITS.IDENTITY
+    // Identity step: the user shares their Aadhaar from DigiLocker, through Surepass (config/surepass.js). Each session
+    // is a paid call, so an account may start PER_ACCOUNT of them per window on top of the per-IP RATE_LIMITS.IDENTITY
     IDENTITY: {
-        TYPES: ["jpg", "png"],
-        MAX_MB: 5,
+        SANDBOX_URL: "https://sandbox.surepass.app", // used when SUREPASS_BASE_URL is empty
         TIMEOUT_MS: 20000,
         PER_ACCOUNT: { max: 5, minutes: 24 * 60 },
-        DIGIO_SANDBOX_URL: "https://ext.digio.in:444", // used when DIGIO_BASE_URL is empty
-        PROVIDER: "digio",
+        COMPLETE_PER_ACCOUNT: { max: 20, minutes: 15 }, // "did they finish?" checks after coming back
+        LINK_MINUTES: 10,     // how long the DigiLocker link works
+        SESSION_MINUTES: 60,  // how long after starting the result can still be collected
+        RETURN_PATH: "/onboarding/identity", // the page of the app DigiLocker sends the user back to
+        // The options of Surepass's "DigiLocker via link", as in its console
+        DIGILOCKER_OPTIONS: {
+            send_sms: false,
+            send_email: false,
+            verify_phone: false,
+            verify_email: false,
+            skip_main_screen: false,
+            signup_flow: false,
+        },
+        PROVIDER: "digilocker",
     },
     // File rules of each upload step (from the mockup): how many files, which types, how big each may be
     UPLOAD_STEPS: {
@@ -291,6 +302,9 @@ export default {
     },
     // Kind of job on a profile card's work experience ("Type" on Write your card)
     PROFILE_WORK_TYPES: ["full_time", "part_time", "freelance", "internship", "self_employed"],
+    // candidate_profiles.gender: picked by the job seeker on their card (not taken from DigiLocker), shown to a
+    // recruiter only after a match and never part of the fit score. not_said = "Prefer not to say"
+    PROFILE_GENDERS: ["female", "male", "non_binary", "not_said"],
 
     // ---------- Resumes (job seekers, Account → Resumes) ----------
     // The resume files from verification (IMPORT_STEPS) are copied in (encrypted, on this server) the first time the

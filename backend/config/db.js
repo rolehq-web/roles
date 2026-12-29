@@ -3,6 +3,8 @@ import constant from "./constant.js";
 
 // COUNT(*) and BIGINT ids come back as numbers instead of strings
 pg.types.setTypeParser(pg.types.builtins.INT8, (value) => parseInt(value, 10));
+// DATE (date_of_birth) stays "YYYY-MM-DD": as a JS Date at Indian midnight it would reach the app as the day before
+pg.types.setTypeParser(pg.types.builtins.DATE, (value) => value);
 
 // Hosted database: DATABASE_URL (add ?sslmode=require if the host needs SSL). Local database: the DB_* values
 const connection = process.env.DATABASE_URL

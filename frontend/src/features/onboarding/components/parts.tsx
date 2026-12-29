@@ -4,7 +4,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { useSession } from '@/store/session-store';
 import { openModal } from '@/store/ui-store';
-import { doneSteps, type StepKey } from '../lib/flow';
+import { doneSteps, stepOf, type StepKey } from '../lib/flow';
+import { fmtSize } from '@/lib/utils';
 import { submitVerification } from '../actions';
 
 /** Which steps are done, from the backend status. */
@@ -29,9 +30,48 @@ export function startStep(k: StepKey) {
   openModal('verify', k);
 }
 
+/**
+ * After Submit (on "Build your profile"): a step as it was submitted, with the names of its files. A resume step can
+ * still be replaced until the profile card is published (`replaceable`, from the backend).
+ */
+function SubmittedRow({ k, title, sub }: { k: StepKey; title: string; sub: ReactNode }) {
+  const step = useSession((s) => stepOf(s.status, k));
+  const files = step?.files || [];
+  return (
+    <div className="vrow">
+      <div className="grow" style={{ minWidth: 0 }}>
+        <div className="t">{title}</div>
+        <div className="s">{sub}</div>
+        {files.length > 0 && (
+          <ul className="vfiles">
+            {files.map((f) => (
+              <li key={f.id}>
+                <Icon name="file" size={14} />
+                <span>{f.name}</span>
+                <em>{fmtSize(f.size_bytes)}</em>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {step?.replaceable ? (
+        <button className="mini" onClick={() => startStep(k)}>
+          Replace
+        </button>
+      ) : (
+        <span className="badge ok">
+          <Icon name="check" size={13} />
+          {step?.status === 'verified' ? 'Verified' : 'Submitted'}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** One verification step: title, what is needed, and its button or a "Verified" badge. */
-export function VerifyRow({ k, title, sub, btn, after }: { k: StepKey; title: string; sub: ReactNode; btn: string; after?: StepKey }) {
+export function VerifyRow({ k, title, sub, btn, after, submitted }: { k: StepKey; title: string; sub: ReactNode; btn: string; after?: StepKey; submitted?: boolean }) {
   const done = useDoneSteps();
+  if (submitted) return <SubmittedRow k={k} title={title} sub={sub} />;
   const locked = !!after && !done[after];
   return (
     <div className="vrow" style={locked ? { opacity: 0.5 } : undefined}>

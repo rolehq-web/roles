@@ -4,6 +4,11 @@ import type { ProfileCertification, ProfileEducation, ProfileExperience } from '
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/** "1998-05-12" → "12 May 1998". UTC on purpose: a date of birth is the same day in every time zone. */
+export function fmtBirthDate(date: string): string {
+  return new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
 /** "2023-04" → "Apr 2023", "2023" → "2023" */
 export function fmtMonth(m: string | null): string {
   if (!m) return '';

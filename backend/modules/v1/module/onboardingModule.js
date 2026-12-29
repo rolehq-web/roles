@@ -6,7 +6,7 @@ import common from "../../../config/common.js";
 import constant from "../../../config/constant.js";
 import otp from "../../../config/otp.js";
 import mail from "../../../config/mail.js";
-import digio from "../../../config/digio.js";
+import surepass from "../../../config/surepass.js";
 import middleware from "../../../middleware/middleware.js";
 import { startProfileBuild } from "../../../config/profileBuilder.js";
 
@@ -67,10 +67,21 @@ const loadSteps = async (client, userId) => {
     return steps;
 };
 
+// After Submit, a job seeker who has not published their card yet (build_profile) and whose documents are still
+// being checked may replace the files of a resume step (PROFILE_BUILD.DOC_STEPS: what the card is built from), e.g.
+// after seeing on "Build your profile" that the wrong file went in. Identity, institution and every other step stay
+// locked, and nothing can change once the check is decided (verified / failed) or the card is published
+const canReplaceAfterSubmit = (user, stepKey) => user.role === ROLES.CANDIDATE
+    && user.onboarding_step === ONBOARDING_STEP.BUILD_PROFILE
+    && user.verification_status === constant.VERIFICATION_STATUS.PENDING
+    && constant.PROFILE_BUILD.DOC_STEPS.includes(stepKey)
+    && flowOf(user).includes(stepKey);
+
 // May the user do this step now? Returns null, or the language key of the reason why not.
 // Steps go in order (flowOf): a step opens when the one before it is done. After Submit nothing can be changed
+// (except a resume step's files, canReplaceAfterSubmit)
 const checkStepAllowed = (user, steps, stepKey) => {
-    if (!EDITABLE_STEPS.includes(user.onboarding_step)) {
+    if (!EDITABLE_STEPS.includes(user.onboarding_step) && !canReplaceAfterSubmit(user, stepKey)) {
         return "rest_verification_locked";
     }
     const flow = flowOf(user);
@@ -129,6 +140,8 @@ const buildStatus = async (userId) => {
             status: step ? step.status : "not_started",
             done: isDone(step),
             locked: checkStepAllowed(user, steps, key) === "rest_step_locked",
+            // After Submit: this step's files may still be replaced (a resume step, before the card is published)
+            replaceable: canReplaceAfterSubmit(user, key),
             doc_type: step?.doc_type ?? null,
             business_type: step?.business_type ?? null,
             client_name: step?.client_name ?? null,
@@ -215,6 +228,54 @@ const saveStep = async (client, userId, stepKey, fields) => {
     );
     return result.rows[0].id;
 };
+
+// ---------- Identity: the DigiLocker session a user started (nothing is stored for it) ----------
+// session = "<user id>.<expiry in seconds>.<Surepass client_id>.<signature>". Signed for this user, so nobody can
+// verify themselves with the DigiLocker session of another account
+const identitySignature = (userId, expires, clientId) => crypto
+    .createHmac("sha256", process.env.OTP_SECRET)
+    .update(`identity:${userId}:${expires}:${clientId}`)
+    .digest("base64url");
+
+const identitySession = (userId, clientId) => {
+    const expires = Math.floor(Date.now() / 1000) + IDENTITY.SESSION_MINUTES * 60;
+    return `${userId}.${expires}.${clientId}.${identitySignature(userId, expires, clientId)}`;
+};
+
+// The Surepass client_id of this user's session, or null when it is wrong, expired or of another user
+const readIdentitySession = (session, userId) => {
+    const [owner, expires, clientId, signature] = String(session).split(".");
+    if (owner !== String(userId) || !(Number(expires) > Date.now() / 1000)) {
+        return null;
+    }
+    const expected = Buffer.from(identitySignature(owner, expires, clientId));
+    const given = Buffer.from(String(signature || ""));
+    return given.length === expected.length && crypto.timingSafeEqual(given, expected) ? clientId : null;
+};
+
+// Where DigiLocker sends the user back: the app's own page. Surepass takes https addresses only and its firewall refuses
+// localhost (403), so for local testing SUREPASS_RETURN_URL names another https page; then open
+// http://localhost:3000/onboarding/identity by hand to finish
+const identityReturnUrl = () => process.env.SUREPASS_RETURN_URL
+    || constant.ADMIN_PANEL_URL.replace(/\/+$/, "") + IDENTITY.RETURN_PATH;
+
+// Marks the identity step verified and puts a job seeker's date of birth on their profile card (recruiters have none).
+// The card's row usually doesn't exist yet: this makes the empty draft Submit would make anyway, and the build or the
+// job seeker fills it later. Returns null, or the language key of why it isn't allowed
+const verifyIdentityStep = (userId, provider, birthDate = null) => inUserTransaction(userId, async (client, user, steps) => {
+    const notAllowed = checkStepAllowed(user, steps, "identity");
+    if (notAllowed) {
+        return notAllowed;
+    }
+    await saveStep(client, userId, "identity", { status: STEP_STATUS.VERIFIED, provider });
+    if (birthDate && user.role === ROLES.CANDIDATE) {
+        await client.query(
+            `INSERT INTO candidate_profiles (user_id, date_of_birth) VALUES ($1, $2)
+             ON CONFLICT (user_id) WHERE is_deleted = 0 DO UPDATE SET date_of_birth = EXCLUDED.date_of_birth`,
+            [userId, birthDate],
+        );
+    }
+});
 
 // ---------- Client attestation: the client answers from a signed link (nothing is stored for the link) ----------
 // token = "<user id>.<expiry in seconds>.<signature>". The signature covers the client's email, so a link stops
@@ -336,6 +397,7 @@ const onboardingModule = {
         const files = request.files || [];
         const writtenFiles = []; // saved by this request: removed again if anything fails
         let replacedFiles = [];
+        let rebuildCard = false; // a resume replaced after Submit: build the draft card again from the new file
 
         try {
             const rule = UPLOAD_STEPS[stepKey];
@@ -423,6 +485,7 @@ const onboardingModule = {
                 if (stepKey === "institution" && user.onboarding_step === ONBOARDING_STEP.INSTITUTION) {
                     await client.query("UPDATE users SET onboarding_step = $2 WHERE id = $1", [userId, ONBOARDING_STEP.CANDIDATE_TYPE]);
                 }
+                rebuildCard = user.onboarding_step === ONBOARDING_STEP.BUILD_PROFILE;
             });
 
             if (errorKey) {
@@ -430,6 +493,10 @@ const onboardingModule = {
                 return middleware.sendError(res, errorKey);
             }
             await common.removeFiles(replacedFiles);
+            if (rebuildCard) {
+                // Not awaited, like Submit: the draft is rebuilt in the background (a published card is never touched)
+                startProfileBuild(userId).catch((error) => console.error("onboardingModule.uploadDocuments: rebuild failed:", error.message));
+            }
             return middleware.sendSuccess(res, "rest_documents_uploaded", await buildStatus(userId));
         } catch (error) {
             await common.removeFiles(writtenFiles);
@@ -482,58 +549,88 @@ const onboardingModule = {
         }
     },
 
-    // "Identity verification", job seekers and recruiters: a photo of the front of their Aadhaar card
-    // ("aadhaar_front") and the name as printed on it ("aadhaar_name"), read by Digio (config/digio.js). It must be an
-    // Aadhaar card and the name on it must be the typed name; then the step is verified (provider "digio").
-    // The account's own name is not compared. There is no face match.
-    // The image stays in memory and goes only to Digio: nothing from the card (image, number, name, date of birth)
-    // is saved or logged. Without DIGIO_* keys the step passes at once in development (provider "dev_stub") and is
-    // refused in production
-    async verifyIdentity(request, res) {
+    // "Identity verification", job seekers and recruiters: starts a DigiLocker session at Surepass (config/surepass.js).
+    // Answers { url, session, expires_in_seconds }: the app keeps session, sends the user to url (DigiLocker), and
+    // calls completeIdentity with session when they come back to IDENTITY.RETURN_PATH. Nothing is stored for it.
+    // Already verified → { url: null, status }. Without SUREPASS_API_TOKEN the step passes at once in development
+    // (provider "dev_stub", also { url: null, status }) and is refused in production
+    async startIdentity(request, res) {
         const userId = request.loginUser.id;
         try {
-            let provider = "dev_stub";
-            if (digio.isReady()) {
-                const file = request.file;
-                if (!file) {
-                    return middleware.sendError(res, "rest_file_required");
-                }
-                const fileType = common.fileTypeOf(file);
-                if (!fileType || !IDENTITY.TYPES.includes(fileType)) {
-                    return middleware.sendError(res, "rest_file_type_not_allowed", { allowed_types: IDENTITY.TYPES });
-                }
-
-                // Checked before the paid call (read only); checked again below with the row locked
-                const [user, steps] = await Promise.all([loadUser(db, userId), loadSteps(db, userId)]);
-                const notAllowed = checkStepAllowed(user, steps, "identity");
-                if (notAllowed) {
-                    return middleware.sendError(res, notAllowed);
-                }
-
-                // Outside the transaction: Digio may take seconds, the user's row is not kept locked meanwhile
-                const result = await digio.checkAadhaar({ buffer: file.buffer, fileType, typedName: request.body.aadhaar_name });
-                if (result.errorKey) {
-                    return middleware.sendError(res, result.errorKey);
-                }
-                provider = IDENTITY.PROVIDER;
-            } else if (process.env.NODE_ENV === "production") {
-                return middleware.sendError(res, "rest_identity_unavailable");
+            const [user, steps] = await Promise.all([loadUser(db, userId), loadSteps(db, userId)]);
+            const notAllowed = checkStepAllowed(user, steps, "identity");
+            if (notAllowed) {
+                return middleware.sendError(res, notAllowed);
+            }
+            if (steps.identity?.status === STEP_STATUS.VERIFIED) {
+                return middleware.sendSuccess(res, "rest_identity_verified", { url: null, status: await buildStatus(userId) });
             }
 
-            const errorKey = await inUserTransaction(userId, async (client, user, steps) => {
-                const notAllowed = checkStepAllowed(user, steps, "identity");
-                if (notAllowed) {
-                    return notAllowed;
+            if (!surepass.isReady()) {
+                if (process.env.NODE_ENV === "production") {
+                    return middleware.sendError(res, "rest_identity_unavailable");
                 }
-                await saveStep(client, userId, "identity", { status: STEP_STATUS.VERIFIED, provider });
-            });
+                const errorKey = await verifyIdentityStep(userId, "dev_stub");
+                if (errorKey) {
+                    return middleware.sendError(res, errorKey);
+                }
+                return middleware.sendSuccess(res, "rest_identity_verified", { url: null, status: await buildStatus(userId) });
+            }
 
+            const started = await surepass.startDigilocker(identityReturnUrl());
+            if (started.errorKey) {
+                return middleware.sendError(res, started.errorKey);
+            }
+            return middleware.sendSuccess(res, "rest_identity_started", {
+                url: started.url,
+                session: identitySession(userId, started.clientId),
+                expires_in_seconds: IDENTITY.LINK_MINUTES * 60,
+            });
+        } catch (error) {
+            return middleware.sendServerError(res, "onboardingModule.startIdentity", error);
+        }
+    },
+
+    // The user is back from DigiLocker: asks Surepass whether they really shared their Aadhaar (the return address alone
+    // proves nothing) and verifies the step (provider "digilocker"). Answers the same data as /status.
+    // Only a job seeker's date of birth is kept from the Aadhaar (candidate_profiles.date_of_birth). The account's own
+    // name is not compared. There is no face match
+    async completeIdentity(request, res) {
+        const userId = request.loginUser.id;
+        try {
+            const clientId = readIdentitySession(request.body.session, userId);
+            if (!clientId) {
+                return middleware.sendError(res, "rest_identity_session_expired");
+            }
+
+            const [user, steps] = await Promise.all([loadUser(db, userId), loadSteps(db, userId)]);
+            // Called again (a reload of the return page): Surepass gives the Aadhaar of a session only once
+            if (steps.identity?.status === STEP_STATUS.VERIFIED) {
+                return middleware.sendSuccess(res, "rest_identity_verified", await buildStatus(userId));
+            }
+            const notAllowed = checkStepAllowed(user, steps, "identity");
+            if (notAllowed) {
+                return middleware.sendError(res, notAllowed);
+            }
+
+            // Outside the transaction: Surepass may take seconds, the user's row is not kept locked meanwhile
+            const result = await surepass.checkDigilocker(clientId);
+            if (result.errorKey) {
+                // Two calls at the same moment: the other one may have collected the Aadhaar and verified the step
+                const now = await loadSteps(db, userId);
+                if (now.identity?.status === STEP_STATUS.VERIFIED) {
+                    return middleware.sendSuccess(res, "rest_identity_verified", await buildStatus(userId));
+                }
+                return middleware.sendError(res, result.errorKey);
+            }
+
+            const errorKey = await verifyIdentityStep(userId, IDENTITY.PROVIDER, result.birthDate);
             if (errorKey) {
                 return middleware.sendError(res, errorKey);
             }
             return middleware.sendSuccess(res, "rest_identity_verified", await buildStatus(userId));
         } catch (error) {
-            return middleware.sendServerError(res, "onboardingModule.verifyIdentity", error);
+            return middleware.sendServerError(res, "onboardingModule.completeIdentity", error);
         }
     },
 

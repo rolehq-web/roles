@@ -1,0 +1,20 @@
+$kind: http-request
+description: |-
+  After finishing in DigiLocker: verifies the identity step. Uses the session of "Identity - start DigiLocker".
+method: POST
+url: '{{base_url}}/api/v1/onboarding/identity/complete'
+order: 4200
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "session": "{{identity_session}}"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('code 1', () => pm.expect(pm.response.json().code).to.eql(1));

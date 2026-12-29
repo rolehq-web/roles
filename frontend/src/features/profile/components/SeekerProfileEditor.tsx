@@ -16,11 +16,16 @@ import { profileService } from '@/services/profile.service';
 import { errMsg } from '@/services/api-client';
 import { refreshStatus } from '@/features/auth/actions';
 import { verificationDue } from '@/features/onboarding/components/VerificationBanner';
-import { certLine, eduLine, fmtRange, keepCertification, keepEducation, keepExperience, missingFields, MISSING_LABELS, type MissingKey } from '../lib/profile-format';
+import { certLine, eduLine, fmtBirthDate, fmtRange, keepCertification, keepEducation, keepExperience, missingFields, MISSING_LABELS, type MissingKey } from '../lib/profile-format';
 import type { EntryBadge, Profile, ProfileCertification, ProfileEducation, ProfileExperience, ProfileProject } from '@/types/api';
 
 type Kind = 'experience' | 'education' | 'certifications';
-const GENDER: Record<string, string> = { female: 'Female', male: 'Male', non_binary: 'Non-binary', not_said: 'Prefer not to say' };
+const GENDERS: [NonNullable<Profile['gender']>, string][] = [
+  ['female', 'Female'],
+  ['male', 'Male'],
+  ['non_binary', 'Non-binary'],
+  ['not_said', 'Prefer not to say'],
+];
 
 const Label = ({ children, first }: { children: string; first?: boolean }) => (
   <div className="lbl" style={{ color: 'var(--on-ink-3)', margin: first ? '0 0 10px' : '24px 0 10px' }}>
@@ -118,10 +123,10 @@ function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
 const num = (v: string) => (v ? Number(v) : null);
 
 /** An empty card for a job seeker who has none yet (only the account name filled in). */
-const blankProfile = (fullName: string): Profile => ({
+const blankProfile = (fullName: string, birthDate: string | null): Profile => ({
   full_name: fullName, headline: null, city: null, about: null,
   experience: [], education: [], skills: [], certifications: [], projects: [],
-  strengths: null, growth_areas: null, disability: null, date_of_birth: null, gender: null,
+  strengths: null, growth_areas: null, disability: null, date_of_birth: birthDate, gender: null,
   needs_proof: 0, source: 'manual', status: 'draft', experience_months: null, name_matches_account: true,
   published_at: null, updated_at: new Date().toISOString(),
 });
@@ -150,7 +155,7 @@ export function SeekerProfileEditor({ onboarding }: { onboarding?: boolean } = {
       else if (j.data.profile) setP({ ...j.data.profile, full_name: j.data.profile.full_name || accountName });
       else if (j.data.build.status === 'building') setBuilding(true);
       else {
-        setP(blankProfile(accountName));
+        setP(blankProfile(accountName, j.data.date_of_birth));
         setIntro({ message: j.data.build.message, canBuild: j.data.can_auto_build && (j.data.build.status === null || j.data.build.can_retry) });
       }
       setLoaded(true);
@@ -232,6 +237,7 @@ export function SeekerProfileEditor({ onboarding }: { onboarding?: boolean } = {
       strengths: (p.strengths || '').trim(),
       growth_areas: (p.growth_areas || '').trim(),
       disability: (p.disability || '').trim() || null,
+      gender: p.gender || null,
     });
     setSaving(false);
     if (j.code !== 1 || !j.data) return toast(errMsg(j));
@@ -417,14 +423,24 @@ export function SeekerProfileEditor({ onboarding }: { onboarding?: boolean } = {
             )}
             <Field
               label="Date of birth"
-              value={p.date_of_birth ? new Date(p.date_of_birth).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}
-              placeholder="From DigiLocker (not connected yet)"
+              value={p.date_of_birth ? fmtBirthDate(p.date_of_birth) : ''}
+              placeholder="Not received from DigiLocker"
               disabled
             />
-            <Field label="Gender" value={p.gender ? GENDER[p.gender] : ''} placeholder="From DigiLocker (not connected yet)" disabled />
+            <div className="fld">
+              <label htmlFor="pe-gender">Gender</label>
+              <select id="pe-gender" value={p.gender || ''} onChange={(e) => set({ gender: (e.target.value || null) as Profile['gender'] })}>
+                <option value="">Not given</option>
+                {GENDERS.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </div>
             <Field label="Disability (optional)" value={p.disability || ''} onChange={(e) => set({ disability: e.target.value })} placeholder="Leave blank if you prefer not to share" maxLength={256} />
             <p className="muted" style={{ fontSize: 12.5, margin: '-6px 0 16px' }}>
-              Date of birth and gender come from DigiLocker. Recruiters can see all three. None of them is used in your fit score.
+              Date of birth comes from DigiLocker. Gender is optional (you can pick Prefer not to say). Recruiters see these only after a match. None of them is used in your fit score.
             </p>
             <TextAreaField className={miss('about')} label="About you" value={p.about || ''} onChange={(e) => set({ about: e.target.value })} maxLength={1024} />
             <Field label="Strengths" value={p.strengths || ''} onChange={(e) => set({ strengths: e.target.value })} placeholder="For example: ships fast, writes clearly" maxLength={256} />

@@ -20,10 +20,9 @@ const companyTypeSchema = Joi.object({
   company_type: Joi.string().valid(...constant.COMPANY_TYPES).required(),
 });
 
-// "Identity verification": the name as printed on the Aadhaar card (the photo comes as the file "aadhaar_front").
-// Digio's reading of the card must have the same name
-const identitySchema = Joi.object({
-  aadhaar_name: fullName.required(),
+// "Identity verification", back from DigiLocker: the session /identity/start answered (signed, checked in the module)
+const identityCompleteSchema = Joi.object({
+  session: Joi.string().trim().max(256).pattern(/^\d+\.\d+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/).required(),
 });
 
 // Freelancer "Client attestation": the client's name and email
@@ -64,7 +63,7 @@ export default {
   documentSchema,
   candidateTypeSchema,
   companyTypeSchema,
-  identitySchema,
+  identityCompleteSchema,
   clientAttestationSchema,
   attestationLinkSchema,
   attestationAnswerSchema,

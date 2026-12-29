@@ -1,7 +1,7 @@
 'use client';
 /* "Write your card" (Do it yourself): the job seeker fills in their profile card in five numbered sections.
-   Saving publishes the card (PUT /profile) and opens Discover. Date of birth and gender come from DigiLocker,
-   email and phone from the account: shown here, never sent. */
+   Saving publishes the card (PUT /profile) and opens Discover. Date of birth comes from DigiLocker, email and phone
+   from the account: shown here, never sent. Gender is the job seeker's own pick ("Prefer not to say" included). */
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -24,7 +24,12 @@ const WORK_TYPES: [WorkType, string][] = [
   ['internship', 'Internship'],
   ['self_employed', 'Self-employed'],
 ];
-const GENDER: Record<string, string> = { female: 'Female', male: 'Male', non_binary: 'Non-binary', not_said: 'Prefer not to say' };
+const GENDERS: [NonNullable<Profile['gender']>, string][] = [
+  ['female', 'Female'],
+  ['male', 'Male'],
+  ['non_binary', 'Non-binary'],
+  ['not_said', 'Prefer not to say'],
+];
 const MAX_SKILLS = 30;
 const MAX_SKILL = 64;
 
@@ -121,12 +126,14 @@ export function ManualProfileForm() {
   const [loaded, setLoaded] = useState(false);
   const [building, setBuilding] = useState(false);
   const [base, setBase] = useState<Profile | null>(null);
+  const [dob, setDob] = useState(''); // from DigiLocker, "YYYY-MM-DD"
   const [saving, setSaving] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [city, setCity] = useState('');
   const [headline, setHeadline] = useState('');
   const [disability, setDisability] = useState('');
+  const [gender, setGender] = useState<Profile['gender']>(null);
   const [skills, setSkills] = useState('');
   const [about, setAbout] = useState('');
   const [jobs, setJobs] = useState<Job[]>([blankJob()]);
@@ -137,6 +144,7 @@ export function ManualProfileForm() {
 
   useEffect(() => {
     void profileService.me().then((j) => {
+      if (j.data?.date_of_birth) setDob(j.data.date_of_birth);
       if (j.code !== 1 || !j.data) toast(errMsg(j));
       else if (j.data.profile) {
         const p = j.data.profile;
@@ -145,6 +153,7 @@ export function ManualProfileForm() {
         setCity(p.city || '');
         setHeadline(p.headline || '');
         setDisability(p.disability || '');
+        setGender(p.gender || null);
         setSkills(p.skills.join(', '));
         setAbout(p.about || '');
         if (p.experience.length) setJobs(p.experience.map(toJob));
@@ -228,6 +237,7 @@ export function ManualProfileForm() {
       strengths: strengths.trim(),
       growth_areas: growth.trim(),
       disability: disability.trim() || null,
+      gender,
     });
     setSaving(false);
     if (j.code !== 1 || !j.data) return toast(errMsg(j));
@@ -236,9 +246,6 @@ export function ManualProfileForm() {
     toast('Your card is live.', 'Start discovering rôles.');
     router.push(ROUTES.discover);
   };
-
-  const dob = base?.date_of_birth ? base.date_of_birth.slice(0, 10) : '';
-  const gender = base?.gender ? GENDER[base.gender] : 'From DigiLocker';
 
   return (
     <div className="wrap mform">
@@ -252,10 +259,15 @@ export function ManualProfileForm() {
           <Field label="Headline" value={headline} onChange={(e) => setHeadline(e.target.value)} placeholder="Rôle · years of experience" maxLength={128} />
           <div className="fld">
             <label htmlFor="mf-gender">Gender</label>
-            <select id="mf-gender" value={gender} disabled>
-              <option>{gender}</option>
+            <select id="mf-gender" value={gender || ''} onChange={(e) => setGender((e.target.value || null) as Profile['gender'])}>
+              <option value="">Not given</option>
+              {GENDERS.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
             </select>
-            <p className="muted mhint">Comes from DigiLocker. Shown on your profile.</p>
+            <p className="muted mhint">Optional. Recruiters see it only after a match. Never part of your fit score.</p>
           </div>
         </div>
         <Field

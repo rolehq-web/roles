@@ -433,7 +433,10 @@ export function Chat() {
           <LogoAvatar />
           <div className="grow">
             <div className="nm">
-              rôle.{' '}
+              {/* one span: the row is a flexbox, which would put a gap before the full stop */}
+              <span>
+                rôle<span className="bdot">.</span>
+              </span>
               <span className="badge ink" style={{ height: 20, fontSize: 11, padding: '0 8px' }}>
                 Official
               </span>
@@ -457,7 +460,9 @@ export function Chat() {
             <div className="th">
               <LogoAvatar round />
               <div>
-                <div style={{ fontWeight: 600, fontSize: 17 }}>rôle.</div>
+                <div style={{ fontWeight: 600, fontSize: 17 }}>
+                  rôle<span className="bdot">.</span>
+                </div>
                 <div style={{ color: 'var(--on-ink-3)', fontSize: 13 }}>Official updates · one way</div>
               </div>
             </div>

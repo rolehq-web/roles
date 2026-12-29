@@ -283,8 +283,8 @@ CREATE TABLE candidate_profiles (
     certifications   JSONB NOT NULL DEFAULT '[]',      -- [{ name, issuer, year, from_documents }]
     projects         JSONB NOT NULL DEFAULT '[]',      -- [{ title, description, link }]
     disability       VARCHAR(256),                     -- optional, written by the job seeker only
-    date_of_birth    DATE,                             -- from DigiLocker (not connected yet), read-only
-    gender           VARCHAR(16) CHECK (gender IN ('female', 'male', 'non_binary', 'not_said')), -- from DigiLocker
+    date_of_birth    DATE,                             -- from the Aadhaar shared in DigiLocker (identity step), read-only
+    gender           VARCHAR(16) CHECK (gender IN ('female', 'male', 'non_binary', 'not_said')), -- the job seeker's pick (not_said = Prefer not to say)
     extracted        JSONB,                            -- what the last build read from the resume (decides from_documents)
     strengths        VARCHAR(256),                     -- written by the job seeker, never extracted
     growth_areas     VARCHAR(256),                     -- written by the job seeker, never extracted

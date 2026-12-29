@@ -163,7 +163,6 @@ export function Discover() {
 
   return (
     <DeckTable>
-      <FounderBanner />
       <div
         className="dchips clk"
         role="button"
@@ -194,18 +193,22 @@ export function Discover() {
         </div>
         <VerificationInfoButton />
       </div>
-      {!cand && <HiringFor />}
-      {!cand && loaded && !hasJobs && x && (
-        <Link className="flban" href={ROUTES.postJob}>
-          <Icon name="plus" size={14} /> You are browsing job seekers. Post a job to send them requests →
-        </Link>
-      )}
-      {cand && loaded && !canRequest && (
-        <Link className="flban" href={ROUTES.edit}>
-          <Icon name="edit" size={14} /> Publish your profile card to send requests. Browsing is free →
-        </Link>
-      )}
-      <div className="dhint">Drag the card, tap × / ✓, or use ← →</div>
+      {/* The notes above the card, stacked: the deck is fitted below them so none covers the card */}
+      <div className="dtop">
+        <FounderBanner />
+        {!cand && loaded && !hasJobs && x && (
+          <Link className="flban" href={ROUTES.postJob}>
+            <Icon name="plus" size={14} /> You are browsing job seekers. Post a job to send them requests →
+          </Link>
+        )}
+        {cand && loaded && !canRequest && (
+          <Link className="flban" href={ROUTES.edit}>
+            <Icon name="edit" size={14} /> Publish your profile card to send requests. Browsing is free →
+          </Link>
+        )}
+        {!cand && <HiringFor />}
+        {x && <div className="dhint">Drag the card, tap × / ✓, or use ← →</div>}
+      </div>
       <div className="drow">
         {!x ? (
           !loaded ? (

@@ -124,7 +124,7 @@ const profileView = (row, account) => {
         strengths: row.strengths,
         growth_areas: row.growth_areas,
         disability: row.disability,
-        date_of_birth: row.date_of_birth, // from DigiLocker (not connected yet): null until then
+        date_of_birth: row.date_of_birth, // "YYYY-MM-DD" from DigiLocker (identity step), or null
         gender: row.gender,
         source: row.source,
         status: row.status,
@@ -149,6 +149,8 @@ const profileState = (res, row, account) => ({
     can_auto_build: account.onboarding_step === ONBOARDING_STEP.BUILD_PROFILE && row?.status !== PROFILE_STATUS.PUBLISHED,
     // The check of the documents after Submit: pending (up to 7 days), verified, failed
     verification: { status: account.verification_status, due_at: account.verification_due_at },
+    // From DigiLocker, also while there is no card yet ("Write your card" shows it)
+    date_of_birth: row?.date_of_birth ?? null,
     profile: row && hasCard(row) ? profileView(row, account) : null,
 });
 
@@ -303,22 +305,25 @@ const profileModule = {
             const certifications = markFromDocuments(p.certifications, extracted, "certifications");
 
             // A build still running can't overwrite the card afterwards: it only writes drafts (profileBuilder).
-            // date_of_birth / gender are never written here (DigiLocker only)
+            // date_of_birth is never written here (DigiLocker only). gender is the job seeker's own pick (constant
+            // PROFILE_GENDERS, "Prefer not to say" included); an app that doesn't send it keeps the saved value ($17)
             const saved = await client.query(
                 `INSERT INTO candidate_profiles (user_id, full_name, headline, city, about, experience, education, skills,
-                     certifications, projects, strengths, growth_areas, disability, source, status, published_at)
-                 VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11, $12, $13, $14, $15, NOW())
+                     certifications, projects, strengths, growth_areas, disability, source, status, gender, published_at)
+                 VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11, $12, $13, $14, $15, $16, NOW())
                  ON CONFLICT (user_id) WHERE is_deleted = 0 DO UPDATE SET
                      full_name = EXCLUDED.full_name, headline = EXCLUDED.headline, city = EXCLUDED.city,
                      about = EXCLUDED.about, experience = EXCLUDED.experience, education = EXCLUDED.education,
                      skills = EXCLUDED.skills, certifications = EXCLUDED.certifications, projects = EXCLUDED.projects,
                      strengths = EXCLUDED.strengths, growth_areas = EXCLUDED.growth_areas,
                      disability = EXCLUDED.disability, status = EXCLUDED.status,
+                     gender = CASE WHEN $17::boolean THEN EXCLUDED.gender ELSE candidate_profiles.gender END,
                      published_at = COALESCE(candidate_profiles.published_at, NOW())
                  RETURNING ${PROFILE_COLUMNS}`,
                 [userId, p.full_name, p.headline, p.city, p.about, JSON.stringify(experience), JSON.stringify(education),
                     JSON.stringify(p.skills), JSON.stringify(certifications), JSON.stringify(p.projects),
-                    body.strengths, body.growth_areas, body.disability || null, PROFILE_SOURCES.MANUAL, PROFILE_STATUS.PUBLISHED],
+                    body.strengths, body.growth_areas, body.disability || null, PROFILE_SOURCES.MANUAL, PROFILE_STATUS.PUBLISHED,
+                    body.gender || null, body.gender !== undefined],
             );
 
             if (account.onboarding_step === ONBOARDING_STEP.BUILD_PROFILE) {

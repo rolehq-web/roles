@@ -14,8 +14,12 @@ const onboardingController = {
         return onboardingModule.selectType(request, res);
     },
 
-    async verifyIdentity(request, res) {
-        return onboardingModule.verifyIdentity(request, res);
+    async startIdentity(request, res) {
+        return onboardingModule.startIdentity(request, res);
+    },
+
+    async completeIdentity(request, res) {
+        return onboardingModule.completeIdentity(request, res);
     },
 
     async saveClientAttestation(request, res) {

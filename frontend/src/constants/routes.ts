@@ -24,6 +24,8 @@ export const ROUTES = {
   companyType: '/onboarding/company-type',
   registeredCompany: '/onboarding/registered-company',
   founder: '/onboarding/founder',
+  /** where DigiLocker sends the user back (backend constant.IDENTITY.RETURN_PATH) */
+  identityReturn: '/onboarding/identity',
   profileChoice: '/onboarding/profile',
   profileAuto: '/onboarding/profile/auto',
   profileManual: '/onboarding/profile/manual',

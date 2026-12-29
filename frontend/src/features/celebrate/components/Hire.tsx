@@ -148,7 +148,9 @@ function VerifiedBadge({ onMockup }: { onMockup: (k: number) => void }) {
           <div className="ln" style={{ fontSize: 14, marginTop: 10 }}>
             {me.name}
           </div>
-          <div className="ft">Verified recruiter · rôle.</div>
+          <div className="ft">
+            Verified recruiter · rôle<span className="bdot">.</span>
+          </div>
         </div>
         <div className="note mt24" style={{ maxWidth: 440, marginLeft: 'auto', marginRight: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span>Candidates now see this on your card and profile:</span>
@@ -242,7 +244,9 @@ function CreditTier({ onMockup }: { onMockup: (k: number) => void }) {
           <div className="ln" style={{ fontSize: 14, marginTop: 10 }}>
             {me.name} · Studio Meraki
           </div>
-          <div className="ft">Verified recruiter · rôle.</div>
+          <div className="ft">
+            Verified recruiter · rôle<span className="bdot">.</span>
+          </div>
         </div>
         <div className="note mt24" style={{ maxWidth: 440, marginLeft: 'auto', marginRight: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span>Candidates now see this on your card and profile:</span>

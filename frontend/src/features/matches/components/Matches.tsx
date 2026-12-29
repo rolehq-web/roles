@@ -88,6 +88,29 @@ function MatchDeck({ list }: { list: Profile[] }) {
   return (
     <DeckTable matches>
       <div className="msp">
+        {/* phones: browse the matches above the card (the side panel's arrows sit far down, under a long card) */}
+        {!one && (
+          <nav className="msp-nav" aria-label="Browse matches">
+            <button className="msp-arrow" aria-label="Previous match" onClick={() => jump(-1)}>
+              <span style={{ transform: 'rotate(180deg)', display: 'grid' }}>
+                <Icon name="chev" size={18} />
+              </span>
+            </button>
+            <div className="msp-navmid">
+              <span className="msp-count">
+                Match {i + 1} of {n}
+              </span>
+              <div className="mdots">
+                {list.map((p, k) => (
+                  <i key={p.id} className={k === i ? 'on' : ''} />
+                ))}
+              </div>
+            </div>
+            <button className="msp-arrow" aria-label="Next match" onClick={() => jump(1)}>
+              <Icon name="chev" size={18} />
+            </button>
+          </nav>
+        )}
         <div id="mdeckwrap" className="msp-card">
           <SwipeCard key={x.id} ref={card} x={x} id="msw" hideProfileLink />
         </div>

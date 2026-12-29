@@ -39,7 +39,7 @@ function VRow({ t, s, right }: { t: string; s: string; right?: React.ReactNode }
 
 const STEP_TEXT: Record<string, [string, string]> = {
   institution: ['Institution verification', 'ID card, bonafide letter, or graduation certificate'],
-  identity: ['Identity match', 'With your Aadhaar card'],
+  identity: ['Identity match', 'With your Aadhaar, through DigiLocker'],
   employment: ['Employment check', '3 payslips or receipts, or an employment letter (with stamp)'],
   resume_docs: ['Resume + docs', 'Resume checked against proof and certificates'],
   client_attestation: ['Client attestation', 'A past client confirms your work'],

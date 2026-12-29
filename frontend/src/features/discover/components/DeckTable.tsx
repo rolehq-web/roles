@@ -20,7 +20,7 @@ export function PokerPile({ kind }: { kind: 'pass' | 'go' }) {
   return (
     <div className={'pk-pile pk-' + kind} aria-hidden="true">
       <div className="pk-mini">
-        <i style={{ background: kind === 'pass' ? '#c07a4a' : '#6a7354' }} />
+        <i style={{ background: kind === 'pass' ? 'var(--clay)' : 'var(--olive)' }} />
         <b />
         <b />
         <b style={{ width: '55%' }} />

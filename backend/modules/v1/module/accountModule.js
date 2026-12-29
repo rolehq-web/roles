@@ -316,7 +316,7 @@ const accountModule = {
                 await client.query("UPDATE verification_documents SET is_deleted = 1 WHERE user_id = $1 AND is_deleted = 0", [userId]);
                 await client.query("UPDATE verification_steps SET is_deleted = 1 WHERE user_id = $1 AND is_deleted = 0", [userId]);
                 await client.query(
-                    "UPDATE candidate_profiles SET is_deleted = 1, extracted = NULL WHERE user_id = $1 AND is_deleted = 0",
+                    "UPDATE candidate_profiles SET is_deleted = 1, extracted = NULL, date_of_birth = NULL WHERE user_id = $1 AND is_deleted = 0",
                     [userId],
                 );
                 await client.query(
